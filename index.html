@@ -3021,7 +3021,7 @@ function loadNative(item) {
 function levelHeight(l) { return Math.min(l.width || l.height || 0, l.height || l.width || 0); }
 async function attachServerSource(v, item) {
   W.levels = []; W.level = -1;
-  if (!item.hls) { v.src = item.src; return; } // masih diproses → putar file asli jika browser bisa
+  if (!item.hls) { v.src = item.src; watchStart(v, item); return; } // masih diproses → putar file asli jika browser bisa
   try { await loadScript(HLS_JS); } catch (e) { /* tanpa hls.js: coba HLS bawaan */ }
   if (W.video !== v) return;
   if (window.Hls && Hls.isSupported()) {
@@ -3055,7 +3055,13 @@ async function attachServerSource(v, item) {
   } else {
     v.src = item.src;
   }
+  watchStart(v, item);
   v.play().catch(() => { updatePlayBtn(); $('player').classList.remove('loading'); });
+}
+// Jangan berputar selamanya: bila setelah 20 detik belum ada gambar, jelaskan sebabnya (diproses / gagal / tidak bisa diputar)
+function watchStart(v, item) {
+  clearTimeout(W.fallbackTimer);
+  W.fallbackTimer = setTimeout(() => { if (W.video === v && v.readyState < 2) serverPlayError(item); }, 20000);
 }
 function serverPlayError(item) {
   if (W.item !== item) return;

@@ -5,7 +5,7 @@ import readline from 'node:readline';
 import { config } from './config.js';
 import { db, items, enqueue } from './db.js';
 import { admins } from './auth.js';
-import { kindOf, purgeTrash, diskFree } from './storage.js';
+import { itemKind, fileNameFor, kindOf, purgeTrash, diskFree } from './storage.js';
 
 const HELP = `Materi AKPOL — perintah admin
 
@@ -16,6 +16,7 @@ const HELP = `Materi AKPOL — perintah admin
   reprocess <id|--failed|--missing|--all-videos>
                             Proses ulang file (gagal / hasil proses hilang setelah pemulihan / semua video)
   migrate-drive [URL]       Pindahkan semua materi dari Google Drive (URL Web App Apps Script)
+  fix-extensions            Beri ekstensi (.mp4, .pptx, …) pada file tanpa ekstensi agar bisa diputar/dipratinjau
   organize-mapel [--apply]  Rapikan materi ke satu folder per mapel + subfolder Video/PPT/Tentir
                             (tanpa --apply: hanya rencana)
   loadtest [URL] [--max N]  Uji beban: berapa orang bisa menonton bersamaan (hanya membaca)
@@ -80,16 +81,39 @@ async function main([cmd, ...args]) {
       }
       break;
     }
+    case 'fix-extensions': {
+      // Files from Google Drive can have no extension; browsers (Safari) then can't play them.
+      let renamed = 0, queued = 0;
+      for (const it of items.all()) {
+        if (it.is_folder || !it.file) continue;
+        const base = path.posix.basename(it.file);
+        const want = fileNameFor(base, it.mime);
+        if (want === base) continue;
+        const rel = path.posix.join(path.posix.dirname(it.file), want);
+        fs.renameSync(path.join(config.mediaDir, it.file), path.join(config.mediaDir, rel));
+        items.update(it.id, { file: rel });
+        renamed++;
+        const kind = itemKind({ ...it, file: rel });
+        if (kind && it.status !== 'processing') {
+          items.update(it.id, { status: 'processing', progress: 0, error: null });
+          enqueue(it.id, kind === 'video' ? 10 : 0);
+          queued++;
+        }
+        console.log(`  ✓ ${it.name} → ${want}`);
+      }
+      console.log(`${renamed} file diberi ekstensi, ${queued} masuk antrean proses.`);
+      break;
+    }
     case 'reprocess': {
       const sel = args[0];
       let list;
       if (sel === '--failed') list = db.prepare("SELECT * FROM items WHERE status = 'failed'").all();
-      else if (sel === '--all-videos') list = items.all().filter(i => !i.is_folder && i.file && kindOf(i.name, i.mime) === 'video');
+      else if (sel === '--all-videos') list = items.all().filter(i => !i.is_folder && i.file && itemKind(i) === 'video');
       else if (sel === '--missing') {
         // after restoring a backup: generated media (HLS, thumbnails, previews) isn't backed up
         const gone = rel => !rel || !fs.existsSync(path.join(config.mediaDir, rel));
         list = items.all().filter(i => {
-          const kind = !i.is_folder && i.file && kindOf(i.name, i.mime);
+          const kind = !i.is_folder && i.file && itemKind(i);
           if (!kind || i.status === 'processing') return false;
           if (kind === 'video') return gone(i.hls);
           if (kind === 'office') return gone(i.preview);
@@ -101,7 +125,7 @@ async function main([cmd, ...args]) {
       else throw new Error('Pakai: reprocess <id|--failed|--missing|--all-videos>');
       let n = 0;
       for (const it of list) {
-        const kind = it.file && kindOf(it.name, it.mime);
+        const kind = it.file && itemKind(it);
         if (!kind) continue;
         items.update(it.id, { status: 'processing', progress: 0, error: null });
         enqueue(it.id, kind === 'video' ? 10 : 0);

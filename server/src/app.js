@@ -8,7 +8,7 @@ import { Server as TusServer } from '@tus/server';
 import { FileStore } from '@tus/file-store';
 import { config } from './config.js';
 import { db, items, toApi, enqueue, uid, now, ID_RE } from './db.js';
-import { placeFile, kindOf, trashItem, diskFree } from './storage.js';
+import { placeFile, kindOf, itemKind, trashItem, diskFree } from './storage.js';
 import { COOKIE, login, logout, parseCookies, sessionUser, loginBlocked, loginFailed, loginSucceeded, admins } from './auth.js';
 
 export const API_VERSION = 3; // 1–2 = Google Apps Script, 3 = self-hosted server
@@ -38,8 +38,8 @@ const PRIORITY = { image: 0, office: 1, video: 10 };
 // Register a file that is already on disk at `srcPath` as a new item.
 export async function registerFile({ srcPath, name, mime, folderId, size, uploadId, source, id, createdAt }) {
   id = id || uid();
-  const file = await placeFile(srcPath, id, name);
-  const kind = kindOf(name, mime);
+  const file = await placeFile(srcPath, id, name, mime);
+  const kind = kindOf(path.posix.basename(file), mime); // stored name has an extension even when the original had none
   const item = items.insert({
     id, name, mime: mime || '', folder_id: folderId, size, file, created_at: createdAt || now(),
     status: kind ? 'processing' : 'ready', upload_id: uploadId, source,
@@ -220,7 +220,7 @@ export function createApp() {
       case 'retry': { // re-run processing for a failed item
         const item = items.get(String(b.id));
         if (!item || item.is_folder || !item.file) throw bad('Item tidak ditemukan');
-        const kind = kindOf(item.name, item.mime);
+        const kind = itemKind(item);
         if (!kind) throw bad('File ini tidak perlu diproses');
         items.update(item.id, { status: 'processing', progress: 0, error: null });
         enqueue(item.id, PRIORITY[kind]);

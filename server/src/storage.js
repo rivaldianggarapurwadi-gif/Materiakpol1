@@ -41,9 +41,30 @@ export function kindOf(name, mime) {
   return null;
 }
 
+// Extension for files whose name has none (Google Drive allows that). Browsers, Safari above all,
+// only play/show a file when the server sends the right type, and the server derives it from the extension.
+const EXT_FOR_MIME = {
+  'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/x-matroska': 'mkv', 'video/x-msvideo': 'avi',
+  'video/3gpp': '3gp', 'video/mpeg': 'mpg', 'video/x-m4v': 'm4v', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a',
+  'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/ogg': 'ogg', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif',
+  'image/webp': 'webp', 'image/heic': 'heic', 'application/pdf': 'pdf', 'text/plain': 'txt', 'application/zip': 'zip',
+  'application/msword': 'doc', 'application/vnd.ms-powerpoint': 'ppt', 'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+};
+export function fileNameFor(name, mime) {
+  const n = safeName(name);
+  const ext = EXT_FOR_MIME[String(mime || '').toLowerCase().split(';')[0].trim()];
+  return ext && !path.extname(n) ? n + '.' + ext : n;
+}
+
+// Kind of a stored item: judged by the stored file name (which has an extension even when the original had none).
+export const itemKind = it => kindOf(it.file ? path.posix.basename(it.file) : it.name, it.mime);
+
 // Move a finished file into media/files/<id>/<name>; returns the path relative to media/.
-export async function placeFile(srcPath, id, name) {
-  const rel = path.posix.join('files', id, safeName(name));
+export async function placeFile(srcPath, id, name, mime) {
+  const rel = path.posix.join('files', id, fileNameFor(name, mime));
   const dest = mediaPath(rel);
   await fsp.mkdir(path.dirname(dest), { recursive: true });
   try { await fsp.rename(srcPath, dest); }

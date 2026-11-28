@@ -8,7 +8,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { config } from './config.js';
 import { db, items, now } from './db.js';
-import { kindOf, mediaPath, purgeTrash, purgeStaleUploads } from './storage.js';
+import { itemKind, mediaPath, purgeTrash, purgeStaleUploads } from './storage.js';
 import { probe, pickEncoder, transcodeHls, videoThumb, imageThumb, officeToPdf, killAll } from './media.js';
 
 const MAX_ATTEMPTS = 2;
@@ -77,7 +77,7 @@ export async function runJob(job) {
   try {
     if (!fs.existsSync(src)) throw new Error('File asli tidak ditemukan di disk');
     items.update(item.id, { status: 'processing', progress: 0, error: null });
-    const kind = kindOf(item.name, item.mime);
+    const kind = itemKind(item);
     if (kind === 'video') await processVideo(item, src);
     else if (kind === 'image') await processImage(item, src);
     else if (kind === 'office') await processOffice(item, src);
