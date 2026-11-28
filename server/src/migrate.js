@@ -31,7 +31,7 @@ async function fetchList(apiUrl, fromDir) {
     if (!data.ok) throw new Error('list.json: ' + (data.error || 'bukan respon Apps Script'));
     return data.items || [];
   }
-  const r = await fetch(apiUrl + (apiUrl.includes('?') ? '&' : '?') + 'action=list', { redirect: 'follow' });
+  const r = await fetch(apiUrl + (apiUrl.includes('?') ? '&' : '?') + 'action=list', { redirect: 'follow', signal: AbortSignal.timeout(90000) });
   const data = await r.json().catch(() => { throw new Error(`Respon Apps Script tidak valid (HTTP ${r.status})`); });
   if (!data.ok) throw new Error('Apps Script: ' + (data.error || 'gagal'));
   return data.items || [];
@@ -47,11 +47,20 @@ async function download(driveId, dest, fromDir) {
   let lastErr;
   for (let attempt = 1; attempt <= 4; attempt++) {
     try {
-      const r = await fetch(DOWNLOAD.replace('{id}', encodeURIComponent(driveId)), { redirect: 'follow' });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      // Drive answers with an HTML page instead of the file when access is denied or quota is exceeded.
-      if (/text\/html/.test(r.headers.get('content-type') || '')) throw new Error('Drive mengirim halaman HTML, bukan file (akses ditolak atau kuota download habis)');
-      await pipeline(Readable.fromWeb(r.body), fs.createWriteStream(dest));
+      // Stop when nothing arrives for 60 s (a blocked or stalled connection would otherwise wait forever)
+      const ctl = new AbortController();
+      let idle;
+      const bump = () => { clearTimeout(idle); idle = setTimeout(() => ctl.abort(new Error('tidak ada data selama 60 detik (koneksi ke Google macet/diblokir)')), 60000); };
+      bump();
+      try {
+        const r = await fetch(DOWNLOAD.replace('{id}', encodeURIComponent(driveId)), { redirect: 'follow', signal: ctl.signal });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        // Drive answers with an HTML page instead of the file when access is denied or quota is exceeded.
+        if (/text\/html/.test(r.headers.get('content-type') || '')) throw new Error('Drive mengirim halaman HTML, bukan file (akses ditolak atau kuota download habis)');
+        const body = Readable.fromWeb(r.body);
+        body.on('data', bump);
+        await pipeline(body, fs.createWriteStream(dest));
+      } finally { clearTimeout(idle); }
       return (await fsp.stat(dest)).size;
     } catch (e) {
       lastErr = e;
