@@ -2659,26 +2659,40 @@ function quizAdminBar() {
   if (!SERVER || !isAdmin || !QUIZ.folder) return '';
   if (!QUIZ.aiOn) return `<div class="quiz-admin">✨ <span>Soal AI belum aktif. Isi <code>ANTHROPIC_API_KEY</code> di <code>server/.env</code>, lalu jalankan ulang server.</span></div>`;
   const miss = quizAiMissing().length;
-  if (!miss) return `<div class="quiz-admin">✨ <span>Semua file di folder ini sudah punya soal AI (${quizAiCount()} soal).</span></div>`;
-  return `<div class="quiz-admin">✨ <span><b>${miss}</b> file belum punya soal AI.</span><button class="btn small gold" type="button" onclick="quizMakeAi()">Buat soal AI</button></div>`;
+  if (miss) return `<div class="quiz-admin">✨ <span><b>${miss}</b> file belum punya soal AI.</span><button class="btn small gold" type="button" onclick="quizMakeAi('missing')">Buat soal AI</button></div>`;
+  return `<div class="quiz-admin">✨ <span>Bank soal AI folder ini: <b>${quizAiCount()}</b> soal${quizUnseenCount() ? ` · <b>${quizUnseenCount()}</b> belum pernah kamu kerjakan` : ''}.</span><button class="btn small gold" type="button" onclick="quizMakeAi('more')">Tambah soal AI baru</button></div>`;
 }
-async function quizMakeAi() {
+// Soal yang sudah pernah dikerjakan (per browser) → kuis berikutnya mendahulukan soal yang belum
+const quizSeenKey = () => 'akpol_quiz_seen_' + (QUIZ.folder && QUIZ.folder.id);
+function quizHash(t) { let h = 5381; for (const c of String(t)) h = (h * 33 + c.codePointAt(0)) >>> 0; return h.toString(36); }
+const quizSeen = () => new Set(store(quizSeenKey(), []));
+const quizUnseenCount = () => { const seen = quizSeen(); return QUIZ.ai.reduce((n, f) => n + f.questions.filter(q => !seen.has(quizHash(q.question))).length, 0); };
+function quizMarkSeen(q) {
+  if (!q || !q.key) return;
+  const seen = store(quizSeenKey(), []);
+  if (!seen.includes(q.key)) { seen.push(q.key); storeSet(quizSeenKey(), seen.slice(-3000)); }
+}
+// mode 'missing': file yang belum punya soal AI · 'more': tambah soal BARU untuk semua file (disimpan ke bank soal)
+async function quizMakeAi(mode = 'missing') {
   if (QUIZ.busy || !QUIZ.folder) return;
   const ov = document.getElementById('quizOverlay');
-  const files = quizAiMissing();
+  const more = mode === 'more';
+  const files = more ? quizSources(QUIZ.folder.id).filter(f => !QUIZ.ai.some(a => a.id === f.id && !a.questions.length)) : quizAiMissing();
   const errors = [];
   let made = 0;
   QUIZ.busy = true;
   try {
     for (let k = 0; k < files.length && !ov.hidden; k++) {
       const f = files[k];
-      quizShow(stateCard('study', 'Claude sedang menyusun soal…', `File ${k + 1} dari ${files.length}<br><small>${esc(f.name)}</small><br><small>± 1 menit per file. Jangan tutup halaman ini.</small>`));
+      quizShow(stateCard('study', more ? 'Claude sedang menambah soal baru…' : 'Claude sedang menyusun soal…', `File ${k + 1} dari ${files.length}<br><small>${esc(f.name)}</small><br><small>± 1 menit per file. Jangan tutup halaman ini.</small>`));
       try {
         const pages = await quizPages(f);
-        const r = await apiCall(fetch('api/quiz', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: f.id, pages }) }));
-        made += r.count || 0;
-        QUIZ.ai.push({ id: f.id, name: f.name, questions: [] }); // tanda sudah diproses; isi lengkap dimuat ulang di bawah
-        if (!r.count) errors.push({ name: f.name, error: r.skipped || 'Tidak ada isi materi yang bisa dijadikan soal' });
+        const r = await apiCall(fetch('api/quiz', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: f.id, pages, more }) }));
+        made += r.added ?? r.count ?? 0;
+        if (!QUIZ.ai.some(a => a.id === f.id)) QUIZ.ai.push({ id: f.id, name: f.name, questions: [] }); // tanda sudah diproses; isi lengkap dimuat ulang di bawah
+        if (r.full) errors.push({ name: f.name, error: `Bank soal file ini sudah penuh (${r.count} soal)` });
+        else if (!r.added && !r.count) errors.push({ name: f.name, error: r.skipped || 'Tidak ada isi materi yang bisa dijadikan soal' });
+        else if (more && !r.added) errors.push({ name: f.name, error: 'Tidak ada soal baru yang berbeda dari soal lama' });
       } catch (e) {
         errors.push({ name: f.name, error: e.message });
         if (e.status === 400 && /ANTHROPIC_API_KEY/.test(e.message) || e.status === 401) break; // percuma lanjut
@@ -2701,10 +2715,13 @@ function quizShuffle(a) { a = [...a]; for (let i = a.length - 1; i > 0; i--) { c
 async function newQuizRound() {
   const COUNT = 10;
   // 1) soal AI (diacak, pilihan juga diacak)
-  const pool = QUIZ.ai.flatMap(f => f.questions.map(q => ({ ...q, file: f })));
-  const aiQs = quizShuffle(pool).slice(0, COUNT).map(q => {
+  // soal yang belum pernah dikerjakan didahulukan (termasuk soal baru yang baru ditambahkan admin)
+  const seen = quizSeen();
+  const pool = QUIZ.ai.flatMap(f => f.questions.map(q => ({ ...q, file: f, key: quizHash(q.question) })));
+  const ordered = [...quizShuffle(pool.filter(q => !seen.has(q.key))), ...quizShuffle(pool.filter(q => seen.has(q.key)))];
+  const aiQs = ordered.slice(0, COUNT).map(q => {
     const order = quizShuffle([0, 1, 2, 3]);
-    return { type: 'ai', prompt: esc(q.question), options: order.map(k => q.options[k]), answer: order.indexOf(q.answer),
+    return { type: 'ai', key: q.key, prompt: esc(q.question), options: order.map(k => q.options[k]), answer: order.indexOf(q.answer),
       explain: q.explanation, source: { id: q.file.id, name: q.file.name, page: q.page } };
   });
   // 2) kekurangannya diisi soal otomatis dari file yang belum punya soal AI
@@ -2744,6 +2761,7 @@ function quizPick(k) {
   const q = QUIZ.qs[QUIZ.i];
   if (QUIZ.picks[QUIZ.i] !== undefined || !q) return;
   QUIZ.picks[QUIZ.i] = k;
+  quizMarkSeen(q);
   document.querySelectorAll('.quiz-opt').forEach(b => {
     const j = Number(b.dataset.k);
     b.disabled = true;
@@ -2775,7 +2793,7 @@ function quizNext() {
       <p class="quiz-score"><b>${score}</b> dari ${n} benar · nilai <b>${pct}</b></p>
       <p class="quiz-best">Nilai terbaik di folder ini: <b>${best}</b></p>
       ${quizAdminBar()}
-      <div class="quiz-actions"><button class="btn primary" type="button" onclick="newQuizRound()">🔄 Kuis baru</button><button class="btn" type="button" onclick="closeQuiz()">Selesai</button></div>
+      <div class="quiz-actions"><button class="btn primary" type="button" onclick="newQuizRound()">🔄 Kuis lagi</button><button class="btn" type="button" onclick="closeQuiz()">Selesai</button></div>
       <details class="quiz-review"><summary>Tinjau jawaban</summary><ol>${QUIZ.qs.map((q, i) => {
         const ok = QUIZ.picks[i] === q.answer;
         return `<li class="${ok ? 'ok' : 'no'}"><div>${q.prompt}</div><div>${ok ? '✅' : '❌'} Jawabanmu: ${esc(q.options[QUIZ.picks[i]] ?? '-')}${ok ? '' : ` · Benar: <b>${esc(q.options[q.answer])}</b>`}</div><small>📄 ${esc(q.source.name)} · hal. ${q.source.page}</small></li>`;

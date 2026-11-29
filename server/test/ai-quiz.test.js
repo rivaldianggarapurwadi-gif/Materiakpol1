@@ -124,12 +124,28 @@ test('admin generates questions once per file; everyone gets them', async () => 
   delete process.env.QUIZ_MODEL;
 });
 
+test('"Tambah soal AI" adds new questions to the bank and tells Claude what already exists', async () => {
+  const before = (await folder()).files.find(f => f.id === 'pTkp').questions;
+  const fresh = { ...good, question: 'Apa tindakan pertama petugas yang tiba di TKP?', options: ['Menolong korban dan mengamankan TKP', 'Membuat berita acara', 'Menghubungi media', 'Memanggil saksi ke kantor'] };
+  reply = { ...reply, stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ questions: [{ ...good, question: good.question.toUpperCase() }, fresh] }) }] };
+  const r = await post({ id: 'pTkp', pages, more: true });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.added, 1);                                   // the repeated question is not stored twice
+  assert.equal(r.data.count, before.length + 1);
+  const sent = seen[seen.length - 1].body.messages[0].content;
+  assert.match(sent, /SUDAH ADA/);
+  assert.ok(sent.includes('- ' + good.question));
+  const after = (await folder()).files.find(f => f.id === 'pTkp').questions;
+  assert.deepEqual(after.map(q => q.question), [...before.map(q => q.question), fresh.question]);
+});
+
 test('blank forms are not sent to Claude; refusals are reported', async () => {
+  const calls = seen.length;
   const blank = await post({ id: 'pForm', pages: ['Nama : ........', 'Alamat : ........'] });
   assert.equal(blank.status, 200);
   assert.equal(blank.data.count, 0);
   assert.match(blank.data.skipped, /Teks terlalu sedikit/);
-  assert.equal(seen.length, 2);
+  assert.equal(seen.length, calls);
 
   reply = { ...reply, stop_reason: 'refusal', content: [] };
   const refused = await post({ id: 'pTkp', pages, force: true });

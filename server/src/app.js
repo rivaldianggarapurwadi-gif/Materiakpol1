@@ -9,7 +9,7 @@ import { FileStore } from '@tus/file-store';
 import { config } from './config.js';
 import { db, items, toApi, enqueue, uid, now, ID_RE } from './db.js';
 import { placeFile, kindOf, itemKind, trashItem, diskFree } from './storage.js';
-import { aiEnabled, quizStore, generateQuestions, quizModel, QuizAiError, MAX_CHARS } from './ai-quiz.js';
+import { aiEnabled, quizStore, generateQuestions, mergeQuestions, quizModel, QuizAiError, MAX_CHARS, MAX_PER_FILE } from './ai-quiz.js';
 import { COOKIE, login, logout, parseCookies, sessionUser, loginBlocked, loginFailed, loginSucceeded, admins } from './auth.js';
 
 export const API_VERSION = 3; // 1–2 = Google Apps Script, 3 = self-hosted server
@@ -172,13 +172,17 @@ export function createApp() {
       if (!pages || !pages.length) return fail(400, 'Teks materi kosong');
       if (pages.reduce((n, p) => n + p.length, 0) > MAX_CHARS) return fail(413, 'Materi terlalu panjang untuk dibuatkan soal sekaligus');
       const have = quizStore.get(item.id);
-      if (have && !b.force) return res.json({ ok: true, count: have.questions.length, cached: true });
+      // more: tambah soal baru ke bank; force: buat ulang dari nol; selain itu: pakai yang sudah ada
+      if (have && !b.force && !b.more) return res.json({ ok: true, count: have.questions.length, added: 0, cached: true });
+      const old = have && !b.force ? have.questions : [];
+      if (old.length >= MAX_PER_FILE) return res.json({ ok: true, count: old.length, added: 0, full: true });
       if (generating.has(item.id)) return fail(409, 'Soal untuk file ini sedang dibuat');
       generating.add(item.id);
       try {
-        const out = await generateQuestions({ name: item.name, pages });
-        quizStore.put(item.id, quizModel(), out.questions, out.chars);
-        res.json({ ok: true, count: out.questions.length, skipped: out.skipped || null });
+        const out = await generateQuestions({ name: item.name, pages, avoid: old.map(q => q.question) });
+        const { all, added } = mergeQuestions(old, out.questions);
+        quizStore.put(item.id, quizModel(), all, out.chars);
+        res.json({ ok: true, count: all.length, added, skipped: out.skipped || null });
       } finally { generating.delete(item.id); }
     } catch (e) {
       if (!(e instanceof QuizAiError)) console.error(e);

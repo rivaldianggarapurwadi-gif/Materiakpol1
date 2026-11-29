@@ -114,7 +114,18 @@ async function anthropic() {
 }
 
 // pages: teks per halaman (hasil baca browser admin). Mengembalikan soal yang sudah dibersihkan.
-export async function generateQuestions({ name, pages }, { create } = {}) {
+// Bank soal per file bertambah setiap admin menekan "Tambah soal AI"; batasnya agar daftar "jangan ulangi" tetap wajar
+export const MAX_PER_FILE = 300;
+const normQ = q => String(q).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// Gabungkan soal lama + baru; soal yang sama (beda tanda baca/huruf besar) tidak dobel
+export function mergeQuestions(old, fresh) {
+  const seen = new Set(old.map(q => normQ(q.question)));
+  const added = fresh.filter(q => { const k = normQ(q.question); if (seen.has(k)) return false; seen.add(k); return true; });
+  return { all: [...old, ...added].slice(0, MAX_PER_FILE), added: added.length };
+}
+
+// avoid: soal yang sudah ada di bank (Claude diminta membuat yang berbeda)
+export async function generateQuestions({ name, pages, avoid = [] }, { create } = {}) {
   const text = pages.map((p, i) => `[Halaman ${i + 1}]\n${String(p || '').trim()}`).join('\n\n');
   const chars = pages.join('').replace(/\s+/g, '').length;
   if (chars < 200) return { questions: [], chars, skipped: 'Teks terlalu sedikit (kemungkinan hasil scan atau formulir)' };
@@ -126,7 +137,11 @@ export async function generateQuestions({ name, pages }, { create } = {}) {
     system: SYSTEM,
     messages: [{
       role: 'user',
-      content: `Nama file: ${name}\n\n<materi>\n${text}\n</materi>\n\nBuat sekitar ${target} soal pilihan ganda dari materi di atas.`,
+      content: `Nama file: ${name}\n\n<materi>\n${text}\n</materi>\n\n` + (avoid.length
+        ? `Soal berikut SUDAH ADA di bank soal:\n${avoid.map(q => '- ' + q).join('\n')}\n\n`
+          + `Buat sekitar ${target} soal BARU yang berbeda dari semua soal di atas: tanyakan bagian materi lain, `
+          + `atau konsep yang sama dari sudut lain (penerapan, perbedaan, urutan, dasar hukum). Jangan mengulang atau sekadar mengubah kata soal yang sudah ada.`
+        : `Buat sekitar ${target} soal pilihan ganda dari materi di atas.`),
     }],
   };
 
