@@ -12,9 +12,13 @@ CREATE TABLE IF NOT EXISTS quiz_ai (
 );
 `);
 
-export const quizModel = () => process.env.QUIZ_MODEL || 'claude-opus-5-5';
+// Haiku: model termurah (± 40× lebih murah dari Opus), cukup untuk menyusun soal dari materi
+export const quizModel = () => process.env.QUIZ_MODEL || 'claude-haiku-5-5';
+// Model yang mendukung model cadangan otomatis di server Anthropic bila permintaan ditolak (Haiku tidak)
+const hasFallback = m => /^claude-(opus|sonnet|fable|mythos)-/.test(m);
 export const aiEnabled = () => !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
-export const MAX_CHARS = 400_000; // ± 80 halaman padat; lebih dari ini ditolak, bukan dipotong diam-diam
+// ± 80 halaman padat (< 100 ribu token, tarif termurah Haiku); lebih dari ini ditolak, bukan dipotong diam-diam
+export const MAX_CHARS = 300_000;
 
 export const quizStore = {
   get: id => {
@@ -132,7 +136,9 @@ export async function generateQuestions({ name, pages }, { create } = {}) {
     const { Anthropic, client } = await anthropic();
     try {
       // Bila model menolak (pengaman keselamatan), server Anthropic otomatis mencoba model cadangan yang dianjurkan
-      msg = await client.beta.messages.create({ ...request, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
+      msg = hasFallback(request.model)
+        ? await client.beta.messages.create({ ...request, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' })
+        : await client.messages.create(request);
     } catch (e) {
       if (e instanceof Anthropic.AuthenticationError) throw new QuizAiError('ANTHROPIC_API_KEY ditolak — periksa kunci di server/.env');
       if (e instanceof Anthropic.PermissionDeniedError) throw new QuizAiError('Kunci API tidak punya izin untuk model ' + quizModel());

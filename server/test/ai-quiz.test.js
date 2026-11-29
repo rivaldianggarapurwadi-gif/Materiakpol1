@@ -97,9 +97,9 @@ test('admin generates questions once per file; everyone gets them', async () => 
   assert.equal(seen.length, 1);
   const sent = seen[0];
   assert.ok(sent.headers['x-api-key'] === 'test-key' || sent.headers.authorization === 'Bearer test-key');
-  assert.match(sent.headers['anthropic-beta'], /server-side-fallback-2026-07-01/);
-  assert.equal(sent.body.model, 'claude-opus-5-5');
-  assert.equal(sent.body.fallbacks, 'default');
+  assert.equal(sent.body.model, 'claude-haiku-5-5');       // default: the cheapest model
+  assert.equal(sent.body.fallbacks, undefined);             // Haiku has no server-side fallback
+  assert.equal(sent.headers['anthropic-beta'], undefined);
   assert.equal(sent.body.output_config.format.type, 'json_schema');
   assert.match(sent.body.messages[0].content, /\[Halaman 2\]\nTindakan pertama/);
   assert.match(sent.body.system, /AKPOL/);
@@ -114,8 +114,14 @@ test('admin generates questions once per file; everyone gets them', async () => 
   // second request uses the stored questions (no new cost) unless forced
   assert.equal((await post({ id: 'pTkp', pages })).data.cached, true);
   assert.equal(seen.length, 1);
+  // a bigger model can be chosen in .env; then refusals fall back automatically
+  process.env.QUIZ_MODEL = 'claude-opus-5-5';
   await post({ id: 'pTkp', pages, force: true });
   assert.equal(seen.length, 2);
+  assert.equal(seen[1].body.model, 'claude-opus-5-5');
+  assert.equal(seen[1].body.fallbacks, 'default');
+  assert.match(seen[1].headers['anthropic-beta'], /server-side-fallback-2026-07-01/);
+  delete process.env.QUIZ_MODEL;
 });
 
 test('blank forms are not sent to Claude; refusals are reported', async () => {
