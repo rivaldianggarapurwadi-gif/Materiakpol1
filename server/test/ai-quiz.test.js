@@ -165,6 +165,33 @@ test('blank forms are not sent to Claude; refusals are reported', async () => {
   assert.match(refused.data.error, /menolak/);
 });
 
+test('Claude is told the subject; a misfiled file is flagged; admins can delete one question', async () => {
+  items.insert({ id: 'fBin', name: 'Binmas', is_folder: true, folder_id: null });
+  items.insert({ id: 'pSalah', name: 'Olah TKP.pdf', folder_id: 'fBin', mime: 'application/pdf' });
+  reply = { ...reply, stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ mapel_menurut_isi: 'Reserse', mapel_sesuai: false, questions: [good] }) }] };
+  const r = await post({ id: 'pSalah', pages });
+  assert.equal(r.data.subjectOk, false);
+  const sent = seen[seen.length - 1].body;
+  assert.match(sent.messages[0].content, /Mapel tempat file ini disimpan: Binmas/);
+  assert.match(sent.messages[0].content, /Daftar mapel: .*Reserse.*Binmas|Daftar mapel: .*Binmas.*Reserse/);
+  assert.ok(sent.output_config.format.schema.required.includes('mapel_sesuai'));
+  const bin = await fetch(base + '/api/quiz?folder=fBin').then(x => x.json());
+  assert.equal(bin.files[0].subjectOk, false);
+  assert.equal(bin.files[0].subject, 'Reserse');
+
+  // moving the file to the right subject clears the flag
+  await fetch(base + '/api', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ action: 'move', id: 'pSalah', folder_id: 'fRes' }) });
+  assert.equal((await folder()).files.find(f => f.id === 'pSalah').subjectOk, null);
+  await fetch(base + '/api', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ action: 'move', id: 'pSalah', folder_id: 'fBin' }) });
+
+  // remove one question (admin only)
+  const rm = body => fetch(base + '/api/quiz/remove', { method: 'POST', headers: { 'Content-Type': 'application/json', ...body.headers }, body: JSON.stringify(body.data) }).then(x => x.status);
+  assert.equal(await rm({ data: { id: 'pSalah', question: good.question } }), 401);
+  assert.equal(await rm({ data: { id: 'pSalah', question: good.question }, headers: { Cookie: cookie } }), 200);
+  assert.equal((await fetch(base + '/api/quiz?folder=fBin').then(x => x.json())).files[0].questions.length, 0);
+  assert.equal(await rm({ data: { id: 'pSalah', question: good.question }, headers: { Cookie: cookie } }), 404);
+});
+
 test('deleting a file removes its questions', async () => {
   await fetch(base + '/api', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ action: 'delete', id: 'pTkp' }) });
   assert.deepEqual((await folder()).files.map(f => f.id), ['pForm']); // the blank form keeps its (empty) entry, so it isn't sent again

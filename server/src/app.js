@@ -156,7 +156,7 @@ export function createApp() {
     const byId = new Map(files.map(f => [f.id, f]));
     res.set('Cache-Control', 'no-store').json({
       ok: true, ai: aiEnabled(),
-      files: quizStore.many([...byId.keys()]).map(r => ({ id: r.item_id, name: byId.get(r.item_id).name, questions: r.questions })),
+      files: quizStore.many([...byId.keys()]).map(r => ({ id: r.item_id, name: byId.get(r.item_id).name, questions: r.questions, subject: r.subject, subjectOk: r.subject_ok })),
     });
   });
   const generating = new Set();
@@ -180,21 +180,32 @@ export function createApp() {
       generating.add(item.id);
       try {
         const avoid = old.map(q => q.question);
-        let out = await generateQuestions({ name: item.name, pages, avoid });
+        // mapel = folder paling atas tempat file disimpan; daftar mapel = semua folder paling atas
+        const chain = [];
+        for (let f = item; f; f = f.folder_id ? items.get(f.folder_id) : null) chain.unshift(f.name);
+        const ctx = { name: item.name, pages, avoid, mapel: chain.length > 1 ? chain[0] : '', path: chain.join(' › '),
+          mapels: items.all().filter(i => i.is_folder && !i.folder_id).map(i => i.name) };
+        let out = await generateQuestions(ctx);
         let merged = mergeQuestions(old, out.questions);
         // Claude hanya mengulang soal lama → coba sekali lagi dengan peringatan
         if (old.length && !merged.added && out.questions.length) {
-          out = await generateQuestions({ name: item.name, pages, avoid, retry: true });
+          out = await generateQuestions({ ...ctx, retry: true });
           merged = mergeQuestions(old, out.questions);
         }
         const { all, added } = merged;
-        quizStore.put(item.id, quizModel(), all, out.chars);
-        res.json({ ok: true, count: all.length, added, skipped: out.skipped || null, reason: added ? null : noNewReason(out, out.questions.length > 0) });
+        quizStore.put(item.id, quizModel(), all, out.chars, out.subject, out.subjectOk);
+        res.json({ ok: true, count: all.length, added, subject: out.subject, subjectOk: out.subjectOk, skipped: out.skipped || null, reason: added ? null : noNewReason(out, out.questions.length > 0) });
       } finally { generating.delete(item.id); }
     } catch (e) {
       if (!(e instanceof QuizAiError)) console.error(e);
       fail(502, e instanceof QuizAiError ? e.message : 'Gagal membuat soal: ' + e.message);
     }
+  });
+
+  app.post('/api/quiz/remove', sameOrigin, json, (req, res) => {
+    if (!sessionUser(req.headers.cookie)) return res.status(401).json({ ok: false, error: 'Silakan masuk sebagai admin' });
+    const ok = quizStore.removeQuestion(String(req.body?.id || ''), String(req.body?.question || ''));
+    res.status(ok ? 200 : 404).json(ok ? { ok: true } : { ok: false, error: 'Soal tidak ditemukan' });
   });
 
   async function handleAction(req, res, b) {
@@ -243,6 +254,7 @@ export function createApp() {
         const target = targetFolder(b.folder_id);
         if (target && (target === item.id || items.isDescendant(target, item.id))) throw bad('Tidak bisa memindahkan folder ke dalam subfolder-nya sendiri');
         items.move(item.id, target);
+        quizStore.resetSubject(items.subtree(item.id).map(i => i.id));
         return {};
       }
       case 'rename': {

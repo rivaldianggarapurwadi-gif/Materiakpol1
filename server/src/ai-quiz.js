@@ -11,6 +11,10 @@ CREATE TABLE IF NOT EXISTS quiz_ai (
   created_at TEXT NOT NULL
 );
 `);
+// Penilaian AI: apakah isi file cocok dengan mapel foldernya (file yang salah folder tidak ikut kuis mapel itu)
+for (const col of ['subject TEXT', 'subject_ok INTEGER']) {
+  try { db.exec(`ALTER TABLE quiz_ai ADD COLUMN ${col}`); } catch { /* sudah ada */ }
+}
 
 // Haiku: model termurah (± 40× lebih murah dari Opus), cukup untuk menyusun soal dari materi
 export const quizModel = () => process.env.QUIZ_MODEL || 'claude-haiku-5-5';
@@ -20,18 +24,32 @@ export const aiEnabled = () => !!(process.env.ANTHROPIC_API_KEY || process.env.A
 // ± 80 halaman padat (< 100 ribu token, tarif termurah Haiku); lebih dari ini ditolak, bukan dipotong diam-diam
 export const MAX_CHARS = 300_000;
 
+const normQ = q => String(q).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 export const quizStore = {
   get: id => {
     const r = db.prepare('SELECT * FROM quiz_ai WHERE item_id = ?').get(id);
     return r ? { ...r, questions: JSON.parse(r.questions) } : null;
   },
   many: ids => ids.length
-    ? db.prepare(`SELECT item_id, questions FROM quiz_ai WHERE item_id IN (${ids.map(() => '?').join(',')})`).all(...ids)
-      .map(r => ({ item_id: r.item_id, questions: JSON.parse(r.questions) }))
+    ? db.prepare(`SELECT item_id, questions, subject, subject_ok FROM quiz_ai WHERE item_id IN (${ids.map(() => '?').join(',')})`).all(...ids)
+      .map(r => ({ item_id: r.item_id, questions: JSON.parse(r.questions), subject: r.subject || null, subject_ok: r.subject_ok === null ? null : !!r.subject_ok }))
     : [],
-  put: (id, model, questions, chars) => db.prepare(`INSERT INTO quiz_ai (item_id, model, questions, chars, created_at) VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT(item_id) DO UPDATE SET model = excluded.model, questions = excluded.questions, chars = excluded.chars, created_at = excluded.created_at`)
-    .run(id, model, JSON.stringify(questions), chars, now()),
+  put: (id, model, questions, chars, subject = null, subjectOk = null) => db.prepare(`INSERT INTO quiz_ai (item_id, model, questions, chars, created_at, subject, subject_ok) VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(item_id) DO UPDATE SET model = excluded.model, questions = excluded.questions, chars = excluded.chars, created_at = excluded.created_at,
+      subject = COALESCE(excluded.subject, quiz_ai.subject), subject_ok = COALESCE(excluded.subject_ok, quiz_ai.subject_ok)`)
+    .run(id, model, JSON.stringify(questions), chars, now(), subject, subjectOk === null ? null : subjectOk ? 1 : 0),
+  // file dipindah ke folder lain → penilaian "salah folder" tidak berlaku lagi
+  resetSubject: ids => { for (const id of ids) db.prepare('UPDATE quiz_ai SET subject_ok = NULL WHERE item_id = ?').run(id); },
+  // hapus satu soal (admin menilai soalnya salah / tidak relevan)
+  removeQuestion: (id, question) => {
+    const r = quizStore.get(id);
+    if (!r) return false;
+    const k = normQ(question);
+    const left = r.questions.filter(q => normQ(q.question) !== k);
+    if (left.length === r.questions.length) return false;
+    db.prepare('UPDATE quiz_ai SET questions = ? WHERE item_id = ?').run(JSON.stringify(left), id);
+    return true;
+  },
   delete: id => db.prepare('DELETE FROM quiz_ai WHERE item_id = ?').run(id),
 };
 
@@ -51,13 +69,18 @@ Aturan:
 - Bila file hanya berisi formulir/blangko kosong, daftar hadir, jadwal, atau teks yang tidak bermakna, kembalikan daftar soal kosong.
 - "explanation": 1–2 kalimat yang menjelaskan mengapa jawaban itu benar menurut materi.
 - "page": nomor halaman tempat jawaban ditemukan.
-- "answer": indeks pilihan yang benar (0 = pilihan pertama). Sebar posisi jawaban benar secara acak.`;
+- "answer": indeks pilihan yang benar (0 = pilihan pertama). Sebar posisi jawaban benar secara acak.
+- Setiap soal harus tentang isi file INI saja. Jangan menambahkan soal tentang mata kuliah lain walaupun masih bidang kepolisian.
+- "mapel_menurut_isi": mata kuliah yang paling cocok dengan isi file, pilih dari daftar mapel yang diberikan (atau "Lainnya").
+- "mapel_sesuai": true bila isi file memang materi mapel tempat file ini disimpan, false bila file ini salah tempat.`;
 
 const SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['questions'],
+  required: ['mapel_menurut_isi', 'mapel_sesuai', 'questions'],
   properties: {
+    mapel_menurut_isi: { type: 'string' },
+    mapel_sesuai: { type: 'boolean' },
     questions: {
       type: 'array',
       items: {
@@ -117,7 +140,6 @@ async function anthropic() {
 // pages: teks per halaman (hasil baca browser admin). Mengembalikan soal yang sudah dibersihkan.
 // Bank soal per file bertambah setiap admin menekan "Tambah soal AI"; batasnya agar daftar "jangan ulangi" tetap wajar
 export const MAX_PER_FILE = 300;
-const normQ = q => String(q).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 // Gabungkan soal lama + baru; soal yang sama (beda tanda baca/huruf besar) tidak dobel
 // Kalimat penjelasan bila tidak ada soal baru yang tersimpan
 export function noNewReason(out, dup) {
@@ -135,7 +157,8 @@ export function mergeQuestions(old, fresh) {
 }
 
 // avoid: soal yang sudah ada di bank (Claude diminta membuat yang berbeda)
-export async function generateQuestions({ name, pages, avoid = [], retry = false }, { create } = {}) {
+// mapel: mapel tempat file disimpan · mapels: semua mapel (untuk menilai apakah file salah folder)
+export async function generateQuestions({ name, pages, avoid = [], retry = false, mapel = '', mapels = [], path = '' }, { create } = {}) {
   const text = pages.map((p, i) => `[Halaman ${i + 1}]\n${String(p || '').trim()}`).join('\n\n');
   const chars = pages.join('').replace(/\s+/g, '').length;
   if (chars < 200) return { questions: [], chars, skipped: 'Teks terlalu sedikit (kemungkinan hasil scan atau formulir)' };
@@ -147,7 +170,8 @@ export async function generateQuestions({ name, pages, avoid = [], retry = false
     system: SYSTEM,
     messages: [{
       role: 'user',
-      content: `Nama file: ${name}\n\n<materi>\n${text}\n</materi>\n\n` + (avoid.length
+      content: `Nama file: ${name}\nDisimpan di: ${path || name}\nMapel tempat file ini disimpan: ${mapel || '(tidak diketahui)'}\n`
+        + `Daftar mapel: ${mapels.join(', ') || '-'}\n\n<materi>\n${text}\n</materi>\n\n` + (avoid.length
         ? `Soal berikut SUDAH ADA di bank soal:\n${avoid.map(q => '- ' + q).join('\n')}\n\n`
           + `Buat sekitar ${target} soal BARU yang berbeda dari semua soal di atas: tanyakan bagian materi lain, `
           + `atau konsep yang sama dari sudut lain (penerapan dalam kasus, perbedaan, urutan langkah, dasar hukum, "manakah yang BUKAN"). `
@@ -183,5 +207,7 @@ export async function generateQuestions({ name, pages, avoid = [], retry = false
   let parsed;
   try { parsed = JSON.parse(textBlock?.text || ''); } catch { throw new QuizAiError('Jawaban Claude tidak bisa dibaca'); }
   const returned = Array.isArray(parsed.questions) ? parsed.questions.length : 0;
-  return { questions: cleanQuestions(parsed.questions, pages.length), returned, chars, usage: msg.usage };
+  const subject = String(parsed.mapel_menurut_isi || '').trim().slice(0, 80) || null;
+  const subjectOk = typeof parsed.mapel_sesuai === 'boolean' ? parsed.mapel_sesuai : null;
+  return { questions: cleanQuestions(parsed.questions, pages.length), returned, chars, subject, subjectOk, usage: msg.usage };
 }
