@@ -45,3 +45,16 @@ test('same seed → same quiz; too little material → few questions', () => {
   assert.deepEqual(buildQuiz(docs, { seed: 7 }), buildQuiz(docs, { seed: 7 }));
   assert.ok(buildQuiz([{ id: 'x', name: 'x', pages: ['Foto kegiatan'] }]).length === 0);
 });
+
+test('slide decks with short bullets still give a full quiz (list questions)', async () => {
+  const deck = [
+    'TUGAS RESERSE\n• Menerima laporan dan pengaduan\n• Melakukan penyelidikan\n• Melakukan penyidikan tindak pidana\n• Membina fungsi identifikasi',
+    'PRINSIP PENYIDIKAN\n• Asas praduga tak bersalah\n• Persamaan di muka hukum\n• Hak mendapat bantuan hukum\n• Peradilan cepat, sederhana dan biaya ringan',
+    'ALAT BUKTI SAH (PASAL 184 KUHAP)\n1. Keterangan saksi\n2. Keterangan ahli\n3. Surat\n4. Petunjuk\n5. Keterangan terdakwa',
+    'TAHAP PENYIDIKAN\n• Penyelidikan\n• Penindakan\n• Pemeriksaan\n• Penyelesaian dan penyerahan berkas perkara',
+  ];
+  const qs = buildQuiz([{ id: 'p', name: 'deck.pptx', pages: deck }], { seed: 3 });
+  assert.ok(qs.length >= 8, 'got ' + qs.length);
+  assert.ok(qs.some(q => q.type === 'list' || q.type === 'list-not'));
+  for (const q of qs) assert.equal(new Set(q.options.map(o => o.toLowerCase())).size, 4);
+});

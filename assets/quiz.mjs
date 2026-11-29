@@ -34,12 +34,35 @@ export function units(text) {
       .replace(/\s+/g, ' ').trim())
     .filter(s => {
       const words = s.split(' ').length;
-      if (s.length < 30 || s.length > 260 || words < 5 || words > 45) return false;
+      if (s.length < 25 || s.length > 260 || words < 4 || words > 45) return false;
       const letters = (s.match(/\p{L}/gu) || []).length;
       if (letters / s.length < 0.6) return false;
       const upper = (s.match(/\p{Lu}/gu) || []).length;
       return !(upper / letters > 0.7 && words < 9);                     // judul slide huruf besar semua
     });
+}
+
+// ——— Daftar butir di slide: judul + ≥ 2 butir pendek ("TUGAS RESERSE • Menerima laporan • …") ———
+const cleanItem = s => s.replace(/^[\s•▪◦●○■□➢➤►▶✓✔\-–—*·>]+/, '').replace(/^(\(?\d{1,2}[.)]|[a-hA-H][.)])\s+/, '').replace(/[\s.;,:]+$/, '').trim();
+const wc = s => s.split(/\s+/).filter(Boolean).length;
+export function groups(text) {
+  const lines = joinWrapped(text).split('\n').map(l => l.trim()).filter(Boolean);
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const h = lines[i];
+    if (BULLET.test(h) || wc(h) > 8 || h.length > 70 || /[.;,]$/.test(h) || /\s:\s/.test(h)) continue;
+    const items = [];
+    let j = i + 1;
+    for (; j < lines.length; j++) {
+      const it = cleanItem(lines[j]);
+      const n = wc(it);
+      const looksHeading = !BULLET.test(lines[j]) && it === it.toUpperCase() && /\p{Lu}{3}/u.test(it) && n <= 8;
+      if (looksHeading || n < 1 || n > 14 || it.length < 3 || /\s:\s/.test(lines[j])) break;
+      items.push(it);
+    }
+    if (items.length >= 2) { out.push({ heading: h.replace(/[:\s]+$/, ''), items }); i = j - 1; }
+  }
+  return out;
 }
 
 // ——— Acak yang bisa diulang (seed) ———
@@ -84,7 +107,8 @@ export function buildQuiz(docs, { count = 10, seed, maxPerDoc } = {}) {
   // Definisi: "X adalah Y"
   const defs = [];
   for (const x of uniq) {
-    const m = x.u.match(/^(.{3,70}?)\s+(adalah|merupakan|ialah|yaitu|yakni|disebut)\s+(.{15,220})$/i);
+    const m = x.u.match(/^(.{3,70}?)\s+(adalah|merupakan|ialah|yaitu|yakni|disebut)\s+(.{15,220})$/i)
+      || x.u.match(/^(.{2,60}?)\s*:\s+(.{0})(.{15,220})$/);           // "TKP : tempat dimana …" (definisi di slide)
     if (!m) continue;
     const term = trimEnd(m[1].replace(/^(pengertian|definisi|arti)\s+/i, '').replace(/[:,]$/, ''));
     const def = trimEnd(m[3]);
@@ -116,12 +140,34 @@ export function buildQuiz(docs, { count = 10, seed, maxPerDoc } = {}) {
     }
   }
 
-  // 2) Soal isian
+  // 2) Soal daftar butir: "Yang termasuk X adalah…" / "Yang BUKAN termasuk X adalah…"
+  const lists = [];
+  for (const d of docs) d.pages.forEach((p, i) => groups(p).forEach(g => lists.push({ ...g, doc: d, page: i + 1 })));
+  const listTarget = qs.length + Math.ceil(count * 0.4);
+  for (const g of shuffle(lists, r)) {
+    if (qs.length >= Math.min(count, listTarget) || !room(g.doc)) continue;
+    const mine = new Set(g.items.map(norm));
+    const others = lists.filter(o => o !== g && norm(o.heading) !== norm(g.heading)).flatMap(o => o.items).filter(it => !mine.has(norm(it)));
+    const title = esc(g.heading);
+    if (g.items.length >= 3 && r() < 0.35) {
+      const odd = others[Math.floor(r() * others.length)];
+      if (!odd) continue;
+      const opts = shuffle([odd, ...shuffle(g.items, r).slice(0, 3)], r);
+      take({ type: 'list-not', prompt: `Yang <b>BUKAN</b> termasuk <b>${title}</b> adalah…`, options: opts, answer: opts.indexOf(odd) }, g);
+    } else {
+      const right = g.items[Math.floor(r() * g.items.length)];
+      const o = options(right, others);
+      if (o) take({ type: 'list', prompt: `Yang termasuk <b>${title}</b> adalah…`, ...o }, g);
+    }
+  }
+
+  // 3) Soal isian
   const usedAnswers = new Set();
-  for (const x of shuffle(uniq, r)) {
+  for (const pass of [2, 1]) for (const x of shuffle(uniq, r)) {   // kata penting dulu (muncul ≥ 2×), lalu kata lain bila soal belum cukup
     if (qs.length >= count) break;
     if (!room(x.doc) || defs.some(d => d.u === x.u)) continue;
-    const cands = candidates(x.u).filter(c => (freq.get(c.kind === 'word' ? c.t.toLowerCase() : c.t) || 0) >= (c.kind === 'word' ? 2 : 1));
+    if (qs.some(q => q.unit === x.u)) continue;
+    const cands = candidates(x.u).filter(c => (freq.get(c.kind === 'word' ? c.t.toLowerCase() : c.t) || 0) >= (c.kind === 'word' ? pass : 1));
     const rank = { acr: 3, num: 2, word: 1 };
     const pick = cands.filter(c => !usedAnswers.has(c.t.toLowerCase()))
       .sort((a, b) => rank[b.kind] - rank[a.kind] || b.t.length - a.t.length)[0];
@@ -148,10 +194,10 @@ export function buildQuiz(docs, { count = 10, seed, maxPerDoc } = {}) {
     const o = options(pick.t, wrongs);
     if (!o) continue;
     const blanked = esc(x.u).replace(new RegExp(`\\b${pick.t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g'), '<span class="quiz-blank">_____</span>');
-    take({ type: 'cloze', prompt: `Lengkapi kalimat berikut:<br>“${blanked}”`, ...o }, x);
+    take({ type: 'cloze', prompt: `Lengkapi kalimat berikut:<br>“${blanked}”`, unit: x.u, ...o }, x);
     usedAnswers.add(pick.t.toLowerCase());
   }
-  return shuffle(qs, r).slice(0, count);
+  return shuffle(qs, r).slice(0, count).map(({ unit, ...q }) => q);
 }
 
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }

@@ -481,7 +481,7 @@
 @media(max-width:700px) { .video-grid { grid-template-columns:1fr; } }
 
 </style>
-<link rel="stylesheet" href="assets/theme.css?v=quiz-1">
+<link rel="stylesheet" href="assets/theme.css?v=quiz-2">
 </head>
 <body>
 <a class="skip-link" href="#library">Langsung ke materi</a>
@@ -2555,7 +2555,7 @@ function renderServerViewer(item, ft, body) {
 
 // ——— KUIS ———
 // Soal dibuat di browser dari teks PDF / PPT / Word (pratinjau PDF dari server) di folder yang sedang dibuka.
-const QUIZ = { folder: null, docs: null, qs: [], i: 0, picks: [], busy: false };
+const QUIZ = { folder: null, docs: null, qs: [], i: 0, picks: [], busy: false, failed: [] };
 const quizTextCache = new Map();
 function quizFileUrl(it) {
   if (!it || it.is_folder || it.status === 'failed') return '';
@@ -2610,11 +2610,12 @@ async function startQuiz() {
   document.body.style.overflow = 'hidden';
   try {
     const docs = [];
+    QUIZ.failed = [];
     for (let k = 0; k < files.length; k++) {
       if (ov.hidden) return;
       quizShow(stateCard('study', 'Kentung sedang membaca materi…', `Menyiapkan soal dari ${files.length} file (${k + 1}/${files.length})<br><small>${esc(files[k].name)}</small>`));
       try { docs.push({ id: files[k].id, name: files[k].name, pages: await quizPages(files[k]) }); }
-      catch (e) { console.warn('Kuis: tidak bisa membaca', files[k].name, e); }
+      catch (e) { console.warn('Kuis: tidak bisa membaca', files[k].name, e); QUIZ.failed.push(files[k].name); }
     }
     QUIZ.docs = docs;
     await newQuizRound();
@@ -2623,12 +2624,18 @@ async function startQuiz() {
   } finally { QUIZ.busy = false; }
 }
 async function newQuizRound() {
-  const { buildQuiz } = await import(new URL('assets/quiz.mjs?v=2', location.href).href);
+  const { buildQuiz } = await import(new URL('assets/quiz.mjs?v=3', location.href).href);
   QUIZ.qs = buildQuiz(QUIZ.docs || [], { count: 10 });
   QUIZ.i = 0; QUIZ.picks = [];
   if (QUIZ.qs.length < 3) {
+    // Jelaskan sebabnya: file mana yang terbaca dan berapa banyak teks di dalamnya (PDF hasil scan = hampir tanpa teks)
+    const docs = QUIZ.docs || [];
+    const per = docs.map(d => ({ name: d.name, pages: d.pages.length, chars: d.pages.join('').replace(/\s+/g, '').length }));
+    const rows = per.map(d => `<li>${esc(d.name)} — ${d.pages} hal., ${d.chars < 40 * d.pages ? '<b>hampir tanpa teks (kemungkinan hasil scan)</b>' : d.chars.toLocaleString('id-ID') + ' huruf'}</li>`).join('')
+      + (QUIZ.failed || []).map(n => `<li>${esc(n)} — <b>gagal dibaca</b></li>`).join('');
     quizShow(stateCard('think', 'Materinya belum cukup untuk kuis',
-      'Kuis dibuat dari teks file PDF, PowerPoint dan Word di folder ini. Video, gambar dan PDF hasil scan (tanpa teks) belum bisa dipakai.',
+      'Kuis dibuat dari teks file PDF, PowerPoint dan Word di folder ini. Video, gambar dan PDF hasil scan (tanpa teks) belum bisa dipakai.'
+      + (rows ? `<ul class="quiz-diag">${rows}</ul>` : ''),
       '<button class="btn" onclick="closeQuiz()">Tutup</button>'));
     return;
   }

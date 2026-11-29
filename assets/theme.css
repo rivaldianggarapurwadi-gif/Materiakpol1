@@ -1167,6 +1167,7 @@ select.form-input { appearance: auto; }
 .quiz-source { margin: 0 0 12px; color: var(--ink-2); font: 700 13px/1.5 Nunito, sans-serif; overflow-wrap: anywhere; }
 .link-btn { padding: 0; margin-left: 6px; border: 0; background: none; color: var(--maroon-text); font: inherit; font-weight: 900; text-decoration: underline; cursor: pointer; }
 .quiz-result { text-align: center; }
+.quiz-diag { margin: 12px auto 0; max-width: 520px; padding-left: 20px; text-align: left; font: 600 13.5px/1.55 Nunito, sans-serif; color: var(--ink-2); }
 .quiz-result .k-sticker { margin: 0 auto 6px; }
 .quiz-result h3 { margin: 0 0 6px; font: 900 22px Nunito, sans-serif; }
 .quiz-score { margin: 0; font: 800 17px Nunito, sans-serif; }
