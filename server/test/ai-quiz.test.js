@@ -139,6 +139,19 @@ test('"Tambah soal AI" adds new questions to the bank and tells Claude what alre
   assert.deepEqual(after.map(q => q.question), [...before.map(q => q.question), fresh.question]);
 });
 
+test('when Claude only repeats old questions it is asked once more, and the reason is reported', async () => {
+  const calls = seen.length;
+  reply = { ...reply, stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ questions: [good] }) }] };
+  const r = await post({ id: 'pTkp', pages, more: true });
+  assert.equal(r.data.added, 0);
+  assert.equal(seen.length, calls + 2);
+  assert.match(seen[seen.length - 1].body.messages[0].content, /hanya mengulang soal lama/);
+  assert.match(r.data.reason, /mengulang soal yang sudah ada/);
+  reply = { ...reply, content: [{ type: 'text', text: JSON.stringify({ questions: [] }) }] };
+  const empty = await post({ id: 'pTkp', pages, more: true });
+  assert.match(empty.data.reason, /tidak menemukan bahan soal baru .*huruf teks terbaca/);
+});
+
 test('blank forms are not sent to Claude; refusals are reported', async () => {
   const calls = seen.length;
   const blank = await post({ id: 'pForm', pages: ['Nama : ........', 'Alamat : ........'] });

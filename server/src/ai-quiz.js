@@ -118,6 +118,15 @@ async function anthropic() {
 export const MAX_PER_FILE = 300;
 const normQ = q => String(q).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 // Gabungkan soal lama + baru; soal yang sama (beda tanda baca/huruf besar) tidak dobel
+// Kalimat penjelasan bila tidak ada soal baru yang tersimpan
+export function noNewReason(out, dup) {
+  if (out.skipped) return out.skipped;
+  if (!out.returned) return `Claude tidak menemukan bahan soal baru di materi ini (${out.chars.toLocaleString('id-ID')} huruf teks terbaca`
+    + (out.chars < 3000 ? ' — kemungkinan sebagian besar halaman berupa gambar/scan' : '') + ')';
+  if (!out.questions.length) return 'Soal dari Claude tidak memenuhi syarat (pilihan kurang atau kembar)';
+  if (dup) return 'Claude hanya mengulang soal yang sudah ada';
+  return 'Tidak ada soal baru';
+}
 export function mergeQuestions(old, fresh) {
   const seen = new Set(old.map(q => normQ(q.question)));
   const added = fresh.filter(q => { const k = normQ(q.question); if (seen.has(k)) return false; seen.add(k); return true; });
@@ -125,7 +134,7 @@ export function mergeQuestions(old, fresh) {
 }
 
 // avoid: soal yang sudah ada di bank (Claude diminta membuat yang berbeda)
-export async function generateQuestions({ name, pages, avoid = [] }, { create } = {}) {
+export async function generateQuestions({ name, pages, avoid = [], retry = false }, { create } = {}) {
   const text = pages.map((p, i) => `[Halaman ${i + 1}]\n${String(p || '').trim()}`).join('\n\n');
   const chars = pages.join('').replace(/\s+/g, '').length;
   if (chars < 200) return { questions: [], chars, skipped: 'Teks terlalu sedikit (kemungkinan hasil scan atau formulir)' };
@@ -140,7 +149,10 @@ export async function generateQuestions({ name, pages, avoid = [] }, { create } 
       content: `Nama file: ${name}\n\n<materi>\n${text}\n</materi>\n\n` + (avoid.length
         ? `Soal berikut SUDAH ADA di bank soal:\n${avoid.map(q => '- ' + q).join('\n')}\n\n`
           + `Buat sekitar ${target} soal BARU yang berbeda dari semua soal di atas: tanyakan bagian materi lain, `
-          + `atau konsep yang sama dari sudut lain (penerapan, perbedaan, urutan, dasar hukum). Jangan mengulang atau sekadar mengubah kata soal yang sudah ada.`
+          + `atau konsep yang sama dari sudut lain (penerapan dalam kasus, perbedaan, urutan langkah, dasar hukum, "manakah yang BUKAN"). `
+          + `Jangan mengulang atau sekadar mengubah kata soal yang sudah ada. Selama materi masih punya detail yang belum ditanyakan, `
+          + `buat minimal 3 soal baru; kembalikan daftar kosong hanya bila seluruh isi materi benar-benar sudah ditanyakan.`
+          + (retry ? ` Percobaan sebelumnya hanya mengulang soal lama — kali ini pastikan setiap soal benar-benar baru.` : '')
         : `Buat sekitar ${target} soal pilihan ganda dari materi di atas.`),
     }],
   };
@@ -169,5 +181,6 @@ export async function generateQuestions({ name, pages, avoid = [] }, { create } 
   const textBlock = (msg.content || []).find(b => b.type === 'text');
   let parsed;
   try { parsed = JSON.parse(textBlock?.text || ''); } catch { throw new QuizAiError('Jawaban Claude tidak bisa dibaca'); }
-  return { questions: cleanQuestions(parsed.questions, pages.length), chars, usage: msg.usage };
+  const returned = Array.isArray(parsed.questions) ? parsed.questions.length : 0;
+  return { questions: cleanQuestions(parsed.questions, pages.length), returned, chars, usage: msg.usage };
 }

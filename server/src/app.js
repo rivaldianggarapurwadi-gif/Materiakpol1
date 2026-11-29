@@ -9,7 +9,7 @@ import { FileStore } from '@tus/file-store';
 import { config } from './config.js';
 import { db, items, toApi, enqueue, uid, now, ID_RE } from './db.js';
 import { placeFile, kindOf, itemKind, trashItem, diskFree } from './storage.js';
-import { aiEnabled, quizStore, generateQuestions, mergeQuestions, quizModel, QuizAiError, MAX_CHARS, MAX_PER_FILE } from './ai-quiz.js';
+import { aiEnabled, quizStore, generateQuestions, mergeQuestions, noNewReason, quizModel, QuizAiError, MAX_CHARS, MAX_PER_FILE } from './ai-quiz.js';
 import { COOKIE, login, logout, parseCookies, sessionUser, loginBlocked, loginFailed, loginSucceeded, admins } from './auth.js';
 
 export const API_VERSION = 3; // 1–2 = Google Apps Script, 3 = self-hosted server
@@ -179,10 +179,17 @@ export function createApp() {
       if (generating.has(item.id)) return fail(409, 'Soal untuk file ini sedang dibuat');
       generating.add(item.id);
       try {
-        const out = await generateQuestions({ name: item.name, pages, avoid: old.map(q => q.question) });
-        const { all, added } = mergeQuestions(old, out.questions);
+        const avoid = old.map(q => q.question);
+        let out = await generateQuestions({ name: item.name, pages, avoid });
+        let merged = mergeQuestions(old, out.questions);
+        // Claude hanya mengulang soal lama → coba sekali lagi dengan peringatan
+        if (old.length && !merged.added && out.questions.length) {
+          out = await generateQuestions({ name: item.name, pages, avoid, retry: true });
+          merged = mergeQuestions(old, out.questions);
+        }
+        const { all, added } = merged;
         quizStore.put(item.id, quizModel(), all, out.chars);
-        res.json({ ok: true, count: all.length, added, skipped: out.skipped || null });
+        res.json({ ok: true, count: all.length, added, skipped: out.skipped || null, reason: added ? null : noNewReason(out, out.questions.length > 0) });
       } finally { generating.delete(item.id); }
     } catch (e) {
       if (!(e instanceof QuizAiError)) console.error(e);

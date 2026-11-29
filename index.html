@@ -2691,8 +2691,8 @@ async function quizMakeAi(mode = 'missing') {
         made += r.added ?? r.count ?? 0;
         if (!QUIZ.ai.some(a => a.id === f.id)) QUIZ.ai.push({ id: f.id, name: f.name, questions: [] }); // tanda sudah diproses; isi lengkap dimuat ulang di bawah
         if (r.full) errors.push({ name: f.name, error: `Bank soal file ini sudah penuh (${r.count} soal)` });
-        else if (!r.added && !r.count) errors.push({ name: f.name, error: r.skipped || 'Tidak ada isi materi yang bisa dijadikan soal' });
-        else if (more && !r.added) errors.push({ name: f.name, error: 'Tidak ada soal baru yang berbeda dari soal lama' });
+        else if (!r.added && !r.count) errors.push({ name: f.name, error: r.reason || r.skipped || 'Tidak ada isi materi yang bisa dijadikan soal' });
+        else if (more && !r.added) errors.push({ name: f.name, error: r.reason || 'Tidak ada soal baru yang berbeda dari soal lama' });
       } catch (e) {
         errors.push({ name: f.name, error: e.message });
         if (e.status === 400 && /ANTHROPIC_API_KEY/.test(e.message) || e.status === 401) break; // percuma lanjut
