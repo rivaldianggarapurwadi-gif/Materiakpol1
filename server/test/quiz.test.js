@@ -58,3 +58,41 @@ test('slide decks with short bullets still give a full quiz (list questions)', a
   assert.ok(qs.some(q => q.type === 'list' || q.type === 'list-not'));
   for (const q of qs) assert.equal(new Set(q.options.map(o => o.toLowerCase())).size, 4);
 });
+
+test('blank forms and dotted placeholders never become questions', async () => {
+  const { meaningful, cleanPage } = await import('../../assets/quiz.mjs');
+  // the owner's real case: a blank LP Model A form produced "Yang BUKAN termasuk R2 adalah… ……… / Kendaraan / R2 3 Unit"
+  const form = 'LAPORAN POLISI MODEL A\nNomor : LP/A/........./......./2026\nR2\n………\nKendaraan\nR2 3 Unit\nPolisi\nNama pelapor : ..............................\nAlamat : ..............................\nUraian kejadian : ..............................';
+  assert.equal(cleanPage(form), '');
+  assert.equal(meaningful('R2'), false);
+  assert.equal(meaningful('………'), false);
+  assert.equal(meaningful('Keterangan saksi'), true);
+  const qs = buildQuiz([
+    { id: 'f1', name: '1.A. DESAIN SIMULASI PRAKTEK LP MODEL A.pdf', pages: [form, form] },
+    { id: 'f2', name: '3. 24 OKTOBER 2026 TRI WIDADA FIX..... BLANGKO LP MODEL A.pdf', pages: ['TUGAS RESERSE\n• Menerima laporan dan pengaduan\n• Melakukan penyelidikan\n• Melakukan penyidikan tindak pidana'] },
+  ], { seed: 1 });
+  assert.deepEqual(qs, []);
+});
+
+test('multiple-choice questions written in the material are used as they are', async () => {
+  const { parseMCQ } = await import('../../assets/quiz.mjs');
+  const tentir = {
+    id: 't', name: 'Tentir Reserse.pdf', pages: [
+      'LATIHAN SOAL RESERSE\n1. Alat bukti yang sah menurut Pasal 184 KUHAP, kecuali…\nA. Keterangan saksi\nB. Keterangan ahli\nC. Pengakuan media massa\nD. Petunjuk\nJawaban: C\n' +
+      '2. Laporan yang dibuat oleh anggota Polri yang mengalami atau mengetahui langsung peristiwa disebut\nlaporan polisi model…\nA. A    B. B    C. C    D. D\nKunci: A',
+      '3. Tempat dimana suatu tindak pidana dilakukan disebut…\na. TKP\nb. SPKT\nc. Mapolres\nd. Lapas\ne. Rutan\n\nKUNCI JAWABAN\n3. A',
+    ] };
+  const found = parseMCQ(tentir);
+  assert.equal(found.length, 3);
+  assert.equal(found[0].options[found[0].answer], 'Pengakuan media massa');
+  assert.match(found[1].text, /disebut laporan polisi model…$/);
+  assert.equal(found[1].options[found[1].answer], 'A');
+  assert.equal(found[2].options.length, 5);
+  assert.equal(found[2].options[found[2].answer], 'TKP');
+
+  const qs = buildQuiz([tentir, ...docs], { count: 10, seed: 5 });
+  const written = qs.filter(q => q.type === 'written');
+  assert.equal(written.length, 3);
+  for (const q of written) assert.ok(q.options.length >= 3 && q.options.length <= 4);
+  assert.equal(written.find(q => /Tempat dimana/.test(q.prompt)).options.includes('TKP'), true);
+});

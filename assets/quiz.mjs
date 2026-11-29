@@ -87,9 +87,83 @@ function candidates(u) {
   return out;
 }
 
+// ——— Penyaring "sampah": formulir, titik-titik isian, potongan tanpa makna ———
+const FORM_NAME = /\b(blangko|blanko|formulir|format|template|templat)\b/i;
+const PLACEHOLDER = /\.{4,}|_{3,}|…{2,}|(?:\.\s){4,}/g;
+// Halaman formulir (banyak titik-titik isian) dibuang; sisa titik-titik di halaman lain dihapus
+export function cleanPage(text) {
+  const t = String(text || '');
+  if ((t.match(PLACEHOLDER) || []).length >= 4) return '';
+  return t.replace(PLACEHOLDER, ' ');
+}
+// Teks yang layak jadi judul / pilihan: ada kata ≥ 4 huruf, tidak didominasi angka atau tanda baca
+export function meaningful(s) {
+  const t = String(s || '').trim();
+  const letters = (t.match(/\p{L}/gu) || []).length;
+  const digits = (t.match(/\d/g) || []).length;
+  return letters >= 4 && /\p{L}{4,}/u.test(t) && digits <= letters / 2 && letters / Math.max(1, t.replace(/\s/g, '').length) >= 0.6;
+}
+
+// ——— Soal pilihan ganda yang SUDAH ADA di materi (tentir, latihan soal) ———
+//   1. Pertanyaan …            Jawaban: B   /  Kunci: B  /  pilihan bertanda *  /  tabel "KUNCI JAWABAN 1. B 2. C …"
+//   A. …  B. …  C. …  D. …
+export function parseMCQ(doc) {
+  const out = [];
+  const lines = [];
+  const KEY = /(?:^|\s)(?:jawaban|kunci(?:\s*jawaban)?|jwb|jawab)\s*[:=.]?\s*\(?([A-Ea-e])\)?(?=[\s.,)]|$)/i;
+  doc.pages.forEach((p, i) => String(p || '').replace(/\r/g, '').split('\n').forEach(l => {
+    // pilihan yang ditulis sebaris ("A. x  B. y  C. z") dan kunci di ujung baris dipecah jadi baris sendiri
+    l.replace(/\s+(?=[B-E][.)]\s)/g, '\n').replace(/\s+(?=(?:jawaban|kunci)\s*[:=]\s*\(?[A-Ea-e]\b)/gi, '\n')
+      .split('\n').forEach(x => lines.push({ t: x.trim(), page: i + 1 }));
+  }));
+  // Tabel kunci di akhir dokumen: "KUNCI JAWABAN  1. B  2. C  3. A …"
+  const keyTable = new Map();
+  let inKey = false;
+  for (const { t } of lines) {
+    if (/^kunci\s*(jawaban)?\s*:?\s*$/i.test(t)) { inKey = true; continue; }
+    if (inKey) for (const m of t.matchAll(/(\d{1,3})\s*[.)\-:=]?\s*([A-Ea-e])\b/g)) keyTable.set(Number(m[1]), m[2].toUpperCase());
+  }
+  let q = null;
+  const finish = () => {
+    if (!q || q.options.length < 3 || q.options.length > 5 || !q.text) return;
+    const ans = q.key ?? keyTable.get(q.no);
+    if (ans === undefined || ans === null) return;
+    const idx = typeof ans === 'number' ? ans : 'ABCDE'.indexOf(ans);
+    if (idx < 0 || idx >= q.options.length) return;
+    const text = q.text.replace(/\s+/g, ' ').trim();
+    const options = q.options.map(o => o.replace(/\s+/g, ' ').trim());
+    if (text.length < 10 || options.some(o => !o)) return;
+    out.push({ no: q.no, text, options, answer: idx, page: q.page });
+  };
+  for (const { t, page } of lines) {
+    let m;
+    if (!t) continue;
+    if ((m = t.match(KEY)) && q && t.replace(KEY, '').trim().length < 3) {
+      q.key = m[1].toUpperCase();
+    } else if ((m = t.match(/^(\d{1,3})[.)]\s+(.{8,})$/)) && !(q && q.options.length > 0 && q.options.length < 3 && q.key === null)) {
+      finish();
+      q = { no: Number(m[1]), text: m[2], options: [], key: null, page };
+    } else if (q && (m = t.match(/^([A-Ea-e])[.)]\s+(.+)$/)) && 'abcde'.indexOf(m[1].toLowerCase()) === q.options.length) {
+      let opt = m[2];
+      const marked = /\s*(\*|\(benar\)|✓|✔)\s*$/i;
+      if (marked.test(opt)) { opt = opt.replace(marked, ''); q.key = q.options.length; }
+      q.options.push(opt);
+    } else if (q && q.key === null && !/^kunci/i.test(t)) {
+      if (!q.options.length) q.text += ' ' + t;                       // pertanyaan lebih dari satu baris
+      else if (q.options.length < 5 && !/^\d{1,3}[.)]\s/.test(t)) q.options[q.options.length - 1] += ' ' + t;  // pilihan lebih dari satu baris
+    }
+  }
+  finish();
+  return out;
+}
+
 // ——— Bank soal dari semua dokumen ———
 // docs: [{ id, name, pages: [teks halaman 1, teks halaman 2, …] }]
 export function buildQuiz(docs, { count = 10, seed, maxPerDoc } = {}) {
+  // Soal pilihan ganda yang sudah ditulis di materi (dari dokumen asli, sebelum dibersihkan)
+  const written = docs.flatMap(d => parseMCQ(d).map(q => ({ ...q, doc: d })));
+  // Formulir / blangko tidak dipakai; titik-titik isian dihapus
+  docs = docs.filter(d => !FORM_NAME.test(d.name)).map(d => ({ ...d, pages: d.pages.map(cleanPage) }));
   // soal tersebar ke banyak file, tetapi folder dengan sedikit file tetap dapat kuis penuh
   maxPerDoc = maxPerDoc || Math.max(3, Math.ceil((count * 1.5) / Math.max(1, docs.length)));
   const r = rng(seed ?? Date.now());
@@ -112,7 +186,7 @@ export function buildQuiz(docs, { count = 10, seed, maxPerDoc } = {}) {
     if (!m) continue;
     const term = trimEnd(m[1].replace(/^(pengertian|definisi|arti)\s+/i, '').replace(/[:,]$/, ''));
     const def = trimEnd(m[3]);
-    if (term.split(' ').length > 8 || norm(def).split(' ').length < 4) continue;
+    if (term.split(' ').length > 8 || norm(def).split(' ').length < 4 || !meaningful(term) || !meaningful(def)) continue;
     defs.push({ ...x, term, def });
   }
 
@@ -121,11 +195,24 @@ export function buildQuiz(docs, { count = 10, seed, maxPerDoc } = {}) {
   const room = d => (perDoc.get(d.id) || 0) < maxPerDoc;
   const take = (q, x) => { qs.push({ ...q, source: { id: x.doc.id, name: x.doc.name, page: x.page } }); perDoc.set(x.doc.id, (perDoc.get(x.doc.id) || 0) + 1); };
   const options = (right, wrongs) => {
-    const ws = shuffle(wrongs.filter(w => norm(w) !== norm(right)), r).filter((w, i, a) => a.findIndex(v => norm(v) === norm(w)) === i).slice(0, 3);
+    if (!meaningful(right) && !/^\d{1,4}$/.test(right)) return null;
+    const ws = shuffle(wrongs.filter(w => norm(w) !== norm(right) && (meaningful(w) || /^\d{1,4}$/.test(w))), r).filter((w, i, a) => a.findIndex(v => norm(v) === norm(w)) === i).slice(0, 3);
     if (ws.length < 3) return null;
     const opts = shuffle([right, ...ws], r);
     return { options: opts, answer: opts.indexOf(right) };
   };
+
+  // 0) Soal yang ditulis pengajar / tentir: dipakai apa adanya (kualitas terbaik)
+  for (const w of shuffle(written, r)) {
+    if (qs.length >= count) break;
+    let opts = w.options, ans = w.answer;
+    if (opts.length > 4) {                       // soal A–E: satu pengecoh dibuang, urutan tetap
+      const drop = shuffle(opts.map((_, i) => i).filter(i => i !== ans), r)[0];
+      opts = opts.filter((_, i) => i !== drop); ans = opts.indexOf(w.options[ans]);
+    }
+    qs.push({ type: 'written', prompt: esc(w.text), options: opts, answer: ans,
+      source: { id: w.doc.id, name: w.doc.name, page: w.page } });
+  }
 
   // 1) Soal definisi (sekitar separuh kuis bila tersedia)
   for (const x of shuffle(defs, r)) {
@@ -144,21 +231,35 @@ export function buildQuiz(docs, { count = 10, seed, maxPerDoc } = {}) {
   const lists = [];
   for (const d of docs) d.pages.forEach((p, i) => groups(p).forEach(g => lists.push({ ...g, doc: d, page: i + 1 })));
   const listTarget = qs.length + Math.ceil(count * 0.4);
-  for (const g of shuffle(lists, r)) {
-    if (qs.length >= Math.min(count, listTarget) || !room(g.doc)) continue;
-    const mine = new Set(g.items.map(norm));
-    const others = lists.filter(o => o !== g && norm(o.heading) !== norm(g.heading)).flatMap(o => o.items).filter(it => !mine.has(norm(it)));
+  const usedItems = new Set();
+  const listQuestion = (g, allowNot) => {
+    if (!room(g.doc) || !meaningful(g.heading)) return false;
+    const items = g.items.filter(meaningful);
+    if (items.length < 2) return false;
+    const mine = new Set(items.map(norm));
+    const others = lists.filter(o => o !== g && norm(o.heading) !== norm(g.heading)).flatMap(o => o.items).filter(it => !mine.has(norm(it)) && meaningful(it));
     const title = esc(g.heading);
-    if (g.items.length >= 3 && r() < 0.35) {
+    const key = norm(g.heading);
+    if (allowNot && items.length >= 3 && !usedItems.has(key + '|not') && r() < 0.35) {
       const odd = others[Math.floor(r() * others.length)];
-      if (!odd) continue;
-      const opts = shuffle([odd, ...shuffle(g.items, r).slice(0, 3)], r);
+      if (!odd) return false;
+      const opts = shuffle([odd, ...shuffle(items, r).slice(0, 3)], r);
+      if (new Set(opts.map(norm)).size < 4) return false;
       take({ type: 'list-not', prompt: `Yang <b>BUKAN</b> termasuk <b>${title}</b> adalah…`, options: opts, answer: opts.indexOf(odd) }, g);
-    } else {
-      const right = g.items[Math.floor(r() * g.items.length)];
-      const o = options(right, others);
-      if (o) take({ type: 'list', prompt: `Yang termasuk <b>${title}</b> adalah…`, ...o }, g);
+      usedItems.add(key + '|not');
+      return true;
     }
+    const right = shuffle(items, r).find(it => !usedItems.has(key + '|' + norm(it)));
+    if (!right) return false;
+    const o = options(right, others);
+    if (!o) return false;
+    take({ type: 'list', prompt: `Yang termasuk <b>${title}</b> adalah…`, ...o }, g);
+    usedItems.add(key + '|' + norm(right));
+    return true;
+  };
+  for (const g of shuffle(lists, r)) {
+    if (qs.length >= Math.min(count, listTarget)) break;
+    listQuestion(g, true);
   }
 
   // 3) Soal isian
@@ -167,9 +268,14 @@ export function buildQuiz(docs, { count = 10, seed, maxPerDoc } = {}) {
     if (qs.length >= count) break;
     if (!room(x.doc) || defs.some(d => d.u === x.u)) continue;
     if (qs.some(q => q.unit === x.u)) continue;
-    const cands = candidates(x.u).filter(c => (freq.get(c.kind === 'word' ? c.t.toLowerCase() : c.t) || 0) >= (c.kind === 'word' ? pass : 1));
+    // Hanya kalimat utuh yang cukup panjang, supaya soal isian bisa dipahami tanpa membuka slide
+    if (wc(x.u) < 8 || /^[a-z]/.test(x.u) || !meaningful(x.u)) continue;
+    // kata biasa hanya dijadikan jawaban bila muncul ≥ 2× di materi (istilah penting), singkatan/angka boleh 1×
+    const cands = candidates(x.u).filter(c => (freq.get(c.kind === 'word' ? c.t.toLowerCase() : c.t) || 0) >= (c.kind === 'word' ? 2 : pass));
     const rank = { acr: 3, num: 2, word: 1 };
-    const pick = cands.filter(c => !usedAnswers.has(c.t.toLowerCase()))
+    // jawaban yang muncul lebih dari sekali di kalimat yang sama membuat soal membingungkan
+    const once = c => (x.u.match(new RegExp(`\\b${c.t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi')) || []).length === 1;
+    const pick = cands.filter(c => !usedAnswers.has(c.t.toLowerCase()) && once(c))
       .sort((a, b) => rank[b.kind] - rank[a.kind] || b.t.length - a.t.length)[0];
     if (!pick) continue;
     let wrongs;
@@ -197,6 +303,9 @@ export function buildQuiz(docs, { count = 10, seed, maxPerDoc } = {}) {
     take({ type: 'cloze', prompt: `Lengkapi kalimat berikut:<br>“${blanked}”`, unit: x.u, ...o }, x);
     usedAnswers.add(pick.t.toLowerCase());
   }
+  // 4) Masih kurang (slide berisi butir pendek): soal daftar lagi dengan butir lain, maks. 2 per daftar
+  for (let round = 0; round < 2 && qs.length < count; round++)
+    for (const g of shuffle(lists, r)) { if (qs.length >= count) break; listQuestion(g, true); }
   return shuffle(qs, r).slice(0, count).map(({ unit, ...q }) => q);
 }
 

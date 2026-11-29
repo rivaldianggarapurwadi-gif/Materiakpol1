@@ -2571,7 +2571,8 @@ function quizSources(folderId) {
     for (const c of allItems) {
       if ((c.folder_id || null) !== fid || seen.has(c.id)) continue;
       seen.add(c.id);
-      if (c.is_folder) { if (depth < 12) walk(c.id, depth + 1); } else if (quizFileUrl(c)) out.push(c);
+      // blangko / formulir kosong tidak berisi materi → tidak perlu diunduh
+      if (c.is_folder) { if (depth < 12) walk(c.id, depth + 1); } else if (quizFileUrl(c) && !/\b(blangko|blanko|formulir)\b/i.test(c.name)) out.push(c);
     }
   };
   walk(folderId, 0);
@@ -2635,7 +2636,7 @@ async function startQuiz() {
   } finally { QUIZ.busy = false; }
 }
 async function newQuizRound() {
-  const { buildQuiz } = await import(new URL('assets/quiz.mjs?v=3', location.href).href);
+  const { buildQuiz } = await import(new URL('assets/quiz.mjs?v=4', location.href).href);
   QUIZ.qs = buildQuiz(QUIZ.docs || [], { count: 10 });
   QUIZ.i = 0; QUIZ.picks = [];
   if (QUIZ.qs.length < 3) {
