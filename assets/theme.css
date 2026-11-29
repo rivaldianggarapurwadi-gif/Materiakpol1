@@ -1164,6 +1164,10 @@ select.form-input { appearance: auto; }
 .quiz-feedback.ok { background: var(--green-soft); }
 .quiz-feedback.no { background: var(--red-soft); }
 .quiz-verdict { margin: 0 0 6px; font: 800 15.5px/1.45 Nunito, sans-serif; }
+.quiz-nav { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 16px; }
+.quiz-nav:empty { display: none; }
+.quiz-feedback > :last-child { margin-bottom: 0; }
+.quiz-review-explain { margin-top: 4px; font-weight: 700; color: var(--ink-2); }
 .quiz-explain { margin: 0 0 8px; font: 700 14px/1.55 Nunito, sans-serif; color: var(--ink); }
 .quiz-admin { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 16px; padding: 10px 12px; border: var(--bd); border-radius: 12px; background: var(--paper-2, transparent); font: 700 13.5px/1.5 Nunito, sans-serif; color: var(--ink-2); }
 .quiz-admin span { flex: 1 1 220px; }

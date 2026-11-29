@@ -481,7 +481,7 @@
 @media(max-width:700px) { .video-grid { grid-template-columns:1fr; } }
 
 </style>
-<link rel="stylesheet" href="assets/theme.css?v=quiz-3">
+<link rel="stylesheet" href="assets/theme.css?v=quiz-4">
 </head>
 <body>
 <a class="skip-link" href="#library">Langsung ke materi</a>
@@ -2748,40 +2748,50 @@ async function newQuizRound() {
   }
   renderQuizQuestion();
 }
+// Satu soal. Soal yang sudah dijawab ditampilkan lagi lengkap dengan pembahasannya (bisa mundur / maju).
 function renderQuizQuestion() {
-  const q = QUIZ.qs[QUIZ.i], n = QUIZ.qs.length;
-  quizShow(`${QUIZ.i === 0 ? quizAdminBar() : ''}
-    <div class="quiz-progress"><span>Soal ${QUIZ.i + 1} dari ${n}</span><div class="quiz-bar"><i style="width:${(QUIZ.i / n) * 100}%"></i></div></div>
+  const q = QUIZ.qs[QUIZ.i], n = QUIZ.qs.length, pick = QUIZ.picks[QUIZ.i], answered = pick !== undefined;
+  const done = QUIZ.picks.filter(x => x !== undefined).length, last = QUIZ.i === n - 1;
+  const optCls = k => !answered ? '' : k === q.answer ? ' right' : k === pick ? ' wrong' : '';
+  let fb = '';
+  if (answered) {
+    const ok = pick === q.answer;
+    fb = `<div class="quiz-feedback ${ok ? 'ok' : 'no'}" id="quizFb">
+      <p class="quiz-verdict">${ok ? '✅ Benar!' : `❌ Kurang tepat. Jawabannya: <b>${esc(q.options[q.answer])}</b>`}</p>
+      ${q.explain ? `<p class="quiz-explain"><b>💡 Pembahasan:</b> ${esc(q.explain)}</p>` : ''}
+      <p class="quiz-source">📄 Sumber: ${esc(q.source.name)} · hal. ${q.source.page}
+        <button class="link-btn" type="button" onclick="openViewer('${q.source.id}')">Buka materi</button></p>
+    </div>`;
+  }
+  quizShow(`${QUIZ.i === 0 && !answered ? quizAdminBar() : ''}
+    <div class="quiz-progress"><span>Soal ${QUIZ.i + 1} dari ${n}</span><div class="quiz-bar"><i style="width:${(done / n) * 100}%"></i></div></div>
     <div class="quiz-q">${q.prompt}</div>
-    <div class="quiz-opts">${q.options.map((o, k) => `<button class="quiz-opt" type="button" data-k="${k}" onclick="quizPick(${k})"><span class="quiz-key">${'ABCD'[k]}</span><span class="quiz-text">${esc(o)}</span></button>`).join('')}</div>
-    <div class="quiz-feedback" id="quizFb" hidden></div>`);
-  document.querySelector('.quiz-opt')?.focus({ preventScroll: true });
+    <div class="quiz-opts">${q.options.map((o, k) => `<button class="quiz-opt${optCls(k)}" type="button" data-k="${k}" onclick="quizPick(${k})"${answered ? ' disabled' : ''}><span class="quiz-key">${'ABCD'[k]}</span><span class="quiz-text">${esc(o)}</span></button>`).join('')}</div>
+    ${fb}
+    <div class="quiz-nav">
+      ${QUIZ.i > 0 ? '<button class="btn" type="button" onclick="quizPrev()">← Sebelumnya</button>' : '<span></span>'}
+      ${answered ? `<button class="btn primary" type="button" id="quizNext" onclick="quizNext()">${last ? 'Lihat hasil' : 'Berikutnya →'}</button>` : ''}
+    </div>`);
+  (answered ? document.getElementById('quizNext') : document.querySelector('.quiz-opt'))?.focus({ preventScroll: true });
 }
 function quizPick(k) {
   const q = QUIZ.qs[QUIZ.i];
   if (QUIZ.picks[QUIZ.i] !== undefined || !q) return;
   QUIZ.picks[QUIZ.i] = k;
   quizMarkSeen(q);
-  document.querySelectorAll('.quiz-opt').forEach(b => {
-    const j = Number(b.dataset.k);
-    b.disabled = true;
-    if (j === q.answer) b.classList.add('right');
-    else if (j === k) b.classList.add('wrong');
-  });
-  const ok = k === q.answer, last = QUIZ.i === QUIZ.qs.length - 1;
-  const fb = document.getElementById('quizFb');
-  fb.hidden = false;
-  fb.className = 'quiz-feedback ' + (ok ? 'ok' : 'no');
-  fb.innerHTML = `<p class="quiz-verdict">${ok ? '✅ Benar!' : `❌ Kurang tepat. Jawabannya: <b>${esc(q.options[q.answer])}</b>`}</p>
-    ${q.explain ? `<p class="quiz-explain">💡 ${esc(q.explain)}</p>` : ''}
-    <p class="quiz-source">📄 Sumber: ${esc(q.source.name)} · hal. ${q.source.page}
-      <button class="link-btn" type="button" onclick="openViewer('${q.source.id}')">Buka materi</button></p>
-    <button class="btn primary" type="button" id="quizNext" onclick="quizNext()">${last ? 'Lihat hasil' : 'Soal berikutnya →'}</button>`;
-  document.getElementById('quizNext').focus({ preventScroll: true });
+  renderQuizQuestion();
+}
+function quizPrev() {
+  if (QUIZ.i > 0) { QUIZ.i--; renderQuizQuestion(); }
 }
 function quizNext() {
   if (QUIZ.picks[QUIZ.i] === undefined) return;
   if (QUIZ.i < QUIZ.qs.length - 1) { QUIZ.i++; renderQuizQuestion(); return; }
+  quizResult();
+}
+// Buka lagi soal pertama untuk membaca pembahasan semua soal (tombol ← / → untuk berpindah)
+function quizReview(i = 0) { QUIZ.i = i; renderQuizQuestion(); }
+function quizResult() {
   const n = QUIZ.qs.length, score = QUIZ.qs.filter((q, i) => QUIZ.picks[i] === q.answer).length, pct = Math.round(score / n * 100);
   const key = 'akpol_quiz_best_' + QUIZ.folder.id;
   const best = Math.max(pct, store(key, 0));
@@ -2793,10 +2803,10 @@ function quizNext() {
       <p class="quiz-score"><b>${score}</b> dari ${n} benar · nilai <b>${pct}</b></p>
       <p class="quiz-best">Nilai terbaik di folder ini: <b>${best}</b></p>
       ${quizAdminBar()}
-      <div class="quiz-actions"><button class="btn primary" type="button" onclick="newQuizRound()">🔄 Kuis lagi</button><button class="btn" type="button" onclick="closeQuiz()">Selesai</button></div>
+      <div class="quiz-actions"><button class="btn primary" type="button" onclick="newQuizRound()">🔄 Kuis lagi</button><button class="btn" type="button" onclick="quizReview()">📖 Lihat pembahasan</button><button class="btn" type="button" onclick="closeQuiz()">Selesai</button></div>
       <details class="quiz-review"><summary>Tinjau jawaban</summary><ol>${QUIZ.qs.map((q, i) => {
         const ok = QUIZ.picks[i] === q.answer;
-        return `<li class="${ok ? 'ok' : 'no'}"><div>${q.prompt}</div><div>${ok ? '✅' : '❌'} Jawabanmu: ${esc(q.options[QUIZ.picks[i]] ?? '-')}${ok ? '' : ` · Benar: <b>${esc(q.options[q.answer])}</b>`}</div><small>📄 ${esc(q.source.name)} · hal. ${q.source.page}</small></li>`;
+        return `<li class="${ok ? 'ok' : 'no'}"><div>${q.prompt}</div><div>${ok ? '✅' : '❌'} Jawabanmu: ${esc(q.options[QUIZ.picks[i]] ?? '-')}${ok ? '' : ` · Benar: <b>${esc(q.options[q.answer])}</b>`}</div>${q.explain ? `<div class="quiz-review-explain">💡 ${esc(q.explain)}</div>` : ''}<small>📄 ${esc(q.source.name)} · hal. ${q.source.page} · <button class="link-btn" type="button" onclick="quizReview(${i})">Buka soal ini</button></small></li>`;
       }).join('')}</ol></details>
     </div>`);
 }
@@ -2811,6 +2821,11 @@ document.addEventListener('keydown', e => {
   const ov = document.getElementById('quizOverlay');
   if (!ov || ov.hidden || document.getElementById('viewerOverlay').classList.contains('open')) return;
   if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closeQuiz(); return; }
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && document.querySelector('.quiz-nav') && !e.target.closest('input, textarea')) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.key === 'ArrowLeft') quizPrev(); else quizNext();
+    return;
+  }
   const k = { 1: 0, 2: 1, 3: 2, 4: 3, a: 0, b: 1, c: 2, d: 3 }[e.key.toLowerCase()];
   if (k !== undefined && document.querySelector('.quiz-opt:not(:disabled)') && !e.target.closest('input, textarea')) { e.preventDefault(); e.stopImmediatePropagation(); quizPick(k); }
 }, true); // capture: kuis didahulukan (Escape tidak ikut menutup folder / pemutar)
