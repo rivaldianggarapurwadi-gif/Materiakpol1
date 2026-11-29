@@ -96,3 +96,16 @@ test('multiple-choice questions written in the material are used as they are', a
   for (const q of written) assert.ok(q.options.length >= 3 && q.options.length <= 4);
   assert.equal(written.find(q => /Tempat dimana/.test(q.prompt)).options.includes('TKP'), true);
 });
+
+test('PDF text split into letter pieces is joined back into words', async () => {
+  const { joinTextItems, broken } = await import('../../assets/quiz.mjs');
+  // how PowerPoint→PDF stores "pelaksanaan dan pengembangan penyidikan": pieces placed right next to each other
+  const size = 20, w = s => s.length * 10;
+  const pieces = [['pelaksanaan', 0], ['d', 1], ['an', 0], ['pe', 1], ['nge', 0], ['mbangan', 0], ['pe', 1], ['nyi', 0], ['d', 0], ['i', 0], ['kan', 0]];
+  let x = 0;
+  const items = pieces.map(([str, space]) => { x += space ? 6 : 0; const it = { str, transform: [size, 0, 0, size, x, 500], width: w(str), hasEOL: false }; x += w(str); return it; });
+  items.push({ str: 'selanjutnya.', transform: [size, 0, 0, size, 0, 470], width: 120, hasEOL: true });
+  assert.equal(joinTextItems(items), 'pelaksanaan dan pengembangan penyidikan\nselanjutnya.\n');
+  assert.equal(broken('Sebagai bahan untuk pelaksanaan d an pe nge mbangan pe nyi d i kan selanjutnya'), true);
+  assert.equal(broken('Penyidik Polri wajib membuat berita acara pemeriksaan saksi dan tersangka di TKP'), false);
+});

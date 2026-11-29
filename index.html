@@ -2582,15 +2582,17 @@ function quizSources(folderId) {
 // Safari — jadi stream dibaca sendiri dengan reader.read() (jalan di semua browser).
 async function pdfPageText(page) {
   const reader = page.streamTextContent({ includeMarkedContent: false }).getReader();
-  let out = '';
+  const items = [];
   try {
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
-      for (const x of value.items || []) if (typeof x.str === 'string') out += x.str + (x.hasEOL ? '\n' : ' ');
+      items.push(...(value.items || []));
     }
   } finally { reader.releaseLock?.(); }
-  return out;
+  // potongan kata disambung berdasarkan posisinya ("pe" "nyi" "di" "kan" → "penyidikan")
+  const { joinTextItems } = await import(new URL('assets/quiz.mjs?v=5', location.href).href);
+  return joinTextItems(items);
 }
 async function quizPages(it) {
   if (quizTextCache.has(it.id)) return quizTextCache.get(it.id);
@@ -2636,7 +2638,7 @@ async function startQuiz() {
   } finally { QUIZ.busy = false; }
 }
 async function newQuizRound() {
-  const { buildQuiz } = await import(new URL('assets/quiz.mjs?v=4', location.href).href);
+  const { buildQuiz } = await import(new URL('assets/quiz.mjs?v=5', location.href).href);
   QUIZ.qs = buildQuiz(QUIZ.docs || [], { count: 10 });
   QUIZ.i = 0; QUIZ.picks = [];
   if (QUIZ.qs.length < 3) {

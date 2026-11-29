@@ -11,6 +11,36 @@ hanya dapatkan menjadi melalui tentang sesuai sendiri sama oleh nya mereka kita 
 sampai sejak selama setelah sebelum ketika maka pula dimana bagaimana mengapa apa siapa kapan berbagai lainnya terdapat
 memiliki mempunyai melakukan dilakukan merupakan digunakan menggunakan the and of to in for is are on with by as`.split(/\s+/));
 
+// ——— Potongan teks PDF (pdf.js textContent.items) → teks biasa ———
+// PDF (terutama hasil konversi PowerPoint) sering menyimpan satu kata dalam beberapa potongan ("pe" "nyi" "di" "kan").
+// Spasi hanya disisipkan bila memang ada jarak antar potongan; baris baru bila posisi vertikal berubah.
+export function joinTextItems(items) {
+  let out = '';
+  let prev = null;                                  // { x: ujung kanan, y, size }
+  for (const it of items || []) {
+    if (typeof it?.str !== 'string') continue;
+    const t = it.transform || [1, 0, 0, 1, 0, 0];
+    const size = Math.hypot(t[2], t[3]) || it.height || 10;
+    const x = t[4], y = t[5];
+    if (!it.str.trim()) {                           // potongan spasi
+      if (it.str && out && !/\s$/.test(out)) out += ' ';
+      if (it.hasEOL && !/\n$/.test(out)) out = out.replace(/ $/, '') + '\n';
+      if (prev && it.width) prev = { ...prev, x: x + it.width };
+      continue;
+    }
+    if (prev && out && !/\s$/.test(out)) {
+      const dy = Math.abs(y - prev.y);
+      const gap = x - prev.x;
+      if (dy > Math.max(size, prev.size) * 0.5) out += '\n';               // baris lain
+      else if (gap > Math.max(size, prev.size) * 0.18 || gap < -size) out += ' ';   // jarak antar kata
+    }
+    out += it.str;
+    prev = { x: x + (it.width || it.str.length * size * 0.5), y, size };
+    if (it.hasEOL) { out += '\n'; }
+  }
+  return out;
+}
+
 // ——— Teks → kalimat / butir materi ———
 // Baris PDF yang terpotong di tengah kalimat digabung lagi (bukan butir baru, kalimat sebelumnya belum selesai).
 const BULLET = /^[\s•▪◦●○■□➢➤►▶✓✔\-–—*·>]|^(\(?\d{1,2}[.)]|[a-hA-H][.)])\s/;
@@ -26,6 +56,15 @@ function joinWrapped(text) {
   return out.join('\n');
 }
 
+// Teks yang rusak saat dibaca dari PDF: kata terpecah jadi potongan 1–2 huruf ("pe nyi d i kan")
+const SHORT_OK = new Set(['di', 'ke', 'ya', 'se', 'rp', 'no', 'uu', 'ri', 'tk', 'of', 'to', 'in', 'is', 'a', 'i', 'an', 'on', 'or', 'by', 'at', 'as']);
+export function broken(s) {
+  const toks = String(s).split(/\s+/).map(w => w.replace(/[^\p{L}]/gu, '')).filter(Boolean);
+  if (!toks.length) return false;
+  const bits = toks.filter(w => w.length <= 2 && !SHORT_OK.has(w.toLowerCase()) && !(w.length === 2 && w === w.toUpperCase()));
+  return bits.length >= 3 && bits.length / toks.length > 0.2;
+}
+
 export function units(text) {
   return joinWrapped(text)
     .split(/\n+|(?<=[.!?;])\s+(?=[A-Z0-9"“(])/)
@@ -37,6 +76,7 @@ export function units(text) {
       if (s.length < 25 || s.length > 260 || words < 4 || words > 45) return false;
       const letters = (s.match(/\p{L}/gu) || []).length;
       if (letters / s.length < 0.6) return false;
+      if (broken(s)) return false;
       const upper = (s.match(/\p{Lu}/gu) || []).length;
       return !(upper / letters > 0.7 && words < 9);                     // judul slide huruf besar semua
     });
