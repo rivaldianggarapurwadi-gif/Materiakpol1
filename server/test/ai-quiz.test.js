@@ -1,0 +1,139 @@
+// Soal kuis buatan AI: endpoint /api/quiz, penyimpanan, dan permintaan ke Claude (lewat server tiruan, tanpa biaya).
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'akpol-aiquiz-'));
+process.env.DATA_DIR = path.join(tmp, 'data');
+
+// Server Claude tiruan: mencatat permintaan dan membalas soal
+const seen = [];
+let reply = null;
+const fake = http.createServer((req, res) => {
+  let body = '';
+  req.on('data', c => { body += c; });
+  req.on('end', () => {
+    seen.push({ url: req.url, headers: req.headers, body: JSON.parse(body) });
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(reply));
+  });
+});
+
+const { createApp } = await import('../src/app.js');
+const { admins } = await import('../src/auth.js');
+const { items } = await import('../src/db.js');
+const { cleanQuestions, questionTarget } = await import('../src/ai-quiz.js');
+
+let server, base, cookie = '';
+before(async () => {
+  await new Promise(r => fake.listen(0, '127.0.0.1', r));
+  process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${fake.address().port}`;
+  admins.set('admin', 'rahasia123');
+  server = createApp().listen(0);
+  await new Promise(r => server.once('listening', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+  items.insert({ id: 'fRes', name: 'Reserse', is_folder: true, folder_id: null });
+  items.insert({ id: 'pTkp', name: 'Penanganan TKP.pdf', folder_id: 'fRes', mime: 'application/pdf' });
+  items.insert({ id: 'pForm', name: 'Blangko LP.pdf', folder_id: 'fRes', mime: 'application/pdf' });
+});
+after(() => { server.close(); fake.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+
+const post = (body, headers = {}) => fetch(base + '/api/quiz', {
+  method: 'POST', headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}), ...headers }, body: JSON.stringify(body),
+}).then(async r => ({ status: r.status, data: await r.json() }));
+const folder = () => fetch(base + '/api/quiz?folder=fRes').then(r => r.json());
+
+const pages = [
+  'Tempat Kejadian Perkara (TKP) adalah tempat dimana suatu tindak pidana dilakukan atau terjadi dan tempat lain dimana barang bukti ditemukan. '.repeat(3),
+  'Tindakan pertama di TKP meliputi pertolongan korban, penangkapan pelaku, dan penutupan serta pengamanan TKP agar barang bukti tidak rusak. '.repeat(3),
+];
+const good = { question: 'Apa yang dimaksud dengan Tempat Kejadian Perkara (TKP)?', options: ['Tempat tindak pidana terjadi atau barang bukti ditemukan', 'Kantor tempat laporan polisi dibuat', 'Ruang pemeriksaan tersangka', 'Tempat penyimpanan barang sitaan'], answer: 0, explanation: 'Materi halaman 1 mendefinisikan TKP.', page: 1 };
+
+test('only good questions are kept', () => {
+  const out = cleanQuestions([
+    good,
+    { ...good },                                                          // duplikat
+    { ...good, question: 'Pilihan kurang?', options: ['a', 'b', 'c'] },
+    { ...good, question: 'Pilihan ganda ganda sama?', options: ['x', 'x', 'y', 'z'] },
+    { ...good, question: 'Indeks jawaban salah ya?', answer: 4 },
+    { ...good, question: 'Ada pilihan semua benar?', options: ['a', 'b', 'c', 'Semua jawaban benar'] },
+    { ...good, question: 'Halaman di luar jangkauan?', page: 99 },
+  ], 2);
+  assert.equal(out.length, 2);
+  assert.equal(out[1].page, 1);
+  assert.equal(questionTarget(500), 5);
+  assert.equal(questionTarget(1_000_000), 15);
+});
+
+test('students can read, only admins can generate', async () => {
+  const r = await folder();
+  assert.equal(r.ok, true);
+  assert.equal(r.ai, false);            // belum ada kunci API
+  assert.deepEqual(r.files, []);
+  assert.equal((await post({ id: 'pTkp', pages })).status, 401);
+  const login = await fetch(base + '/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'login', username: 'admin', password: 'rahasia123' }) });
+  cookie = login.headers.get('set-cookie').split(';')[0];
+  const noKey = await post({ id: 'pTkp', pages });
+  assert.equal(noKey.status, 400);
+  assert.match(noKey.data.error, /ANTHROPIC_API_KEY/);
+  assert.equal((await post({ id: 'pTkp', pages }, { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+});
+
+test('admin generates questions once per file; everyone gets them', async () => {
+  process.env.ANTHROPIC_API_KEY = 'test-key';
+  reply = {
+    id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-5', stop_reason: 'end_turn', stop_sequence: null,
+    content: [{ type: 'text', text: JSON.stringify({ questions: [good, { ...good, question: 'Rusak', options: ['a'] }] }) }],
+    usage: { input_tokens: 900, output_tokens: 300 },
+  };
+  const r = await post({ id: 'pTkp', pages });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.count, 1);
+
+  // what was sent to Claude
+  assert.equal(seen.length, 1);
+  const sent = seen[0];
+  assert.ok(sent.headers['x-api-key'] === 'test-key' || sent.headers.authorization === 'Bearer test-key');
+  assert.match(sent.headers['anthropic-beta'], /server-side-fallback-2026-07-01/);
+  assert.equal(sent.body.model, 'claude-opus-5-5');
+  assert.equal(sent.body.fallbacks, 'default');
+  assert.equal(sent.body.output_config.format.type, 'json_schema');
+  assert.match(sent.body.messages[0].content, /\[Halaman 2\]\nTindakan pertama/);
+  assert.match(sent.body.system, /AKPOL/);
+
+  // stored and visible to everyone
+  const saved = await fetch(base + '/api/quiz?folder=fRes').then(x => x.json());
+  assert.equal(saved.ai, true);
+  assert.equal(saved.files.length, 1);
+  assert.equal(saved.files[0].name, 'Penanganan TKP.pdf');
+  assert.equal(saved.files[0].questions[0].options[0], good.options[0]);
+
+  // second request uses the stored questions (no new cost) unless forced
+  assert.equal((await post({ id: 'pTkp', pages })).data.cached, true);
+  assert.equal(seen.length, 1);
+  await post({ id: 'pTkp', pages, force: true });
+  assert.equal(seen.length, 2);
+});
+
+test('blank forms are not sent to Claude; refusals are reported', async () => {
+  const blank = await post({ id: 'pForm', pages: ['Nama : ........', 'Alamat : ........'] });
+  assert.equal(blank.status, 200);
+  assert.equal(blank.data.count, 0);
+  assert.match(blank.data.skipped, /Teks terlalu sedikit/);
+  assert.equal(seen.length, 2);
+
+  reply = { ...reply, stop_reason: 'refusal', content: [] };
+  const refused = await post({ id: 'pTkp', pages, force: true });
+  assert.equal(refused.status, 502);
+  assert.match(refused.data.error, /menolak/);
+});
+
+test('deleting a file removes its questions', async () => {
+  await fetch(base + '/api', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ action: 'delete', id: 'pTkp' }) });
+  assert.deepEqual((await folder()).files.map(f => f.id), ['pForm']); // the blank form keeps its (empty) entry, so it isn't sent again
+  const { quizStore } = await import('../src/ai-quiz.js');
+  assert.equal(quizStore.get('pTkp'), null);
+});

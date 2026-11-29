@@ -9,6 +9,7 @@ import { FileStore } from '@tus/file-store';
 import { config } from './config.js';
 import { db, items, toApi, enqueue, uid, now, ID_RE } from './db.js';
 import { placeFile, kindOf, itemKind, trashItem, diskFree } from './storage.js';
+import { aiEnabled, quizStore, generateQuestions, quizModel, QuizAiError, MAX_CHARS } from './ai-quiz.js';
 import { COOKIE, login, logout, parseCookies, sessionUser, loginBlocked, loginFailed, loginSucceeded, admins } from './auth.js';
 
 export const API_VERSION = 3; // 1–2 = Google Apps Script, 3 = self-hosted server
@@ -117,8 +118,8 @@ export function createApp() {
     res.set('Cache-Control', 'no-store').json(out);
   });
 
-  app.post(['/api', '/api/items'], (req, res, next) => {
-    // Cross-site requests can't send JSON without a CORS preflight, which this server never allows.
+  // Cross-site requests can't send JSON without a CORS preflight, which this server never allows.
+  const sameOrigin = (req, res, next) => {
     if (!req.is('application/json')) return res.status(415).json({ ok: false, error: 'Kirim sebagai application/json' });
     const deny = () => res.status(403).json({ ok: false, error: 'Asal permintaan tidak diizinkan' });
     // Browsers say whether a request comes from the site's own page. Prefer that over comparing
@@ -135,7 +136,9 @@ export function createApp() {
       }
     }
     next();
-  }, json, async (req, res) => {
+  };
+
+  app.post(['/api', '/api/items'], sameOrigin, json, async (req, res) => {
     const b = req.body || {};
     try {
       const out = await handleAction(req, res, b);
@@ -143,6 +146,43 @@ export function createApp() {
     } catch (e) {
       if (!(e instanceof HttpError)) console.error(e);
       res.status(e.status || 500).json({ ok: false, error: e instanceof HttpError ? e.message : 'Terjadi kesalahan di server' });
+    }
+  });
+
+  // ——— Kuis buatan AI ———
+  // Semua orang membaca soal yang tersimpan; hanya admin yang meminta Claude membuat soal (berbayar).
+  app.get('/api/quiz', (req, res) => {
+    const files = items.subtree(String(req.query.folder || '')).filter(i => !i.is_folder);
+    const byId = new Map(files.map(f => [f.id, f]));
+    res.set('Cache-Control', 'no-store').json({
+      ok: true, ai: aiEnabled(),
+      files: quizStore.many([...byId.keys()]).map(r => ({ id: r.item_id, name: byId.get(r.item_id).name, questions: r.questions })),
+    });
+  });
+  const generating = new Set();
+  app.post('/api/quiz', sameOrigin, express.json({ limit: '6mb' }), async (req, res) => {
+    const fail = (status, error) => res.status(status).json({ ok: false, error });
+    try {
+      if (!sessionUser(req.headers.cookie)) return fail(401, 'Silakan masuk sebagai admin');
+      if (!aiEnabled()) return fail(400, 'Soal AI belum aktif: isi ANTHROPIC_API_KEY di server/.env lalu jalankan ulang server');
+      const b = req.body || {};
+      const item = items.get(String(b.id || ''));
+      if (!item || item.is_folder) return fail(400, 'File tidak ditemukan');
+      const pages = Array.isArray(b.pages) ? b.pages.slice(0, 200).map(p => String(p ?? '')) : null;
+      if (!pages || !pages.length) return fail(400, 'Teks materi kosong');
+      if (pages.reduce((n, p) => n + p.length, 0) > MAX_CHARS) return fail(413, 'Materi terlalu panjang untuk dibuatkan soal sekaligus');
+      const have = quizStore.get(item.id);
+      if (have && !b.force) return res.json({ ok: true, count: have.questions.length, cached: true });
+      if (generating.has(item.id)) return fail(409, 'Soal untuk file ini sedang dibuat');
+      generating.add(item.id);
+      try {
+        const out = await generateQuestions({ name: item.name, pages });
+        quizStore.put(item.id, quizModel(), out.questions, out.chars);
+        res.json({ ok: true, count: out.questions.length, skipped: out.skipped || null });
+      } finally { generating.delete(item.id); }
+    } catch (e) {
+      if (!(e instanceof QuizAiError)) console.error(e);
+      fail(502, e instanceof QuizAiError ? e.message : 'Gagal membuat soal: ' + e.message);
     }
   });
 
@@ -206,7 +246,7 @@ export function createApp() {
         const all = items.subtree(String(b.id));
         if (!all.length) return { deleted: [] };
         for (const it of all) {
-          if (!it.is_folder) await trashItem(it.id);
+          if (!it.is_folder) { await trashItem(it.id); quizStore.delete(it.id); }
           items.delete(it.id);
         }
         return { deleted: all.map(i => i.id) };

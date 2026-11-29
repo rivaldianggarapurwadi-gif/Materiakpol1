@@ -1,0 +1,152 @@
+// Soal kuis buatan AI (Claude). Admin meminta sekali per file; soal disimpan di database dan dipakai semua taruna.
+// Butuh ANTHROPIC_API_KEY di .env dan akses internet ke api.anthropic.com dari server.
+import { db, now } from './db.js';
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS quiz_ai (
+  item_id    TEXT PRIMARY KEY,
+  model      TEXT NOT NULL,
+  questions  TEXT NOT NULL,              -- JSON: [{ question, options[4], answer, explanation, page }]
+  chars      INTEGER NOT NULL DEFAULT 0, -- panjang teks materi yang dibaca
+  created_at TEXT NOT NULL
+);
+`);
+
+export const quizModel = () => process.env.QUIZ_MODEL || 'claude-opus-5-5';
+export const aiEnabled = () => !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+export const MAX_CHARS = 400_000; // ± 80 halaman padat; lebih dari ini ditolak, bukan dipotong diam-diam
+
+export const quizStore = {
+  get: id => {
+    const r = db.prepare('SELECT * FROM quiz_ai WHERE item_id = ?').get(id);
+    return r ? { ...r, questions: JSON.parse(r.questions) } : null;
+  },
+  many: ids => ids.length
+    ? db.prepare(`SELECT item_id, questions FROM quiz_ai WHERE item_id IN (${ids.map(() => '?').join(',')})`).all(...ids)
+      .map(r => ({ item_id: r.item_id, questions: JSON.parse(r.questions) }))
+    : [],
+  put: (id, model, questions, chars) => db.prepare(`INSERT INTO quiz_ai (item_id, model, questions, chars, created_at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(item_id) DO UPDATE SET model = excluded.model, questions = excluded.questions, chars = excluded.chars, created_at = excluded.created_at`)
+    .run(id, model, JSON.stringify(questions), chars, now()),
+  delete: id => db.prepare('DELETE FROM quiz_ai WHERE item_id = ?').run(id),
+};
+
+const SYSTEM = `Kamu adalah dosen Akademi Kepolisian (AKPOL) yang menyusun soal latihan pilihan ganda untuk taruna.
+Kamu menerima teks satu file materi kuliah (hasil ekstraksi PDF / PowerPoint / Word, ditandai per halaman).
+
+Susun soal yang menguji pemahaman isi materi yang penting: pengertian, tugas dan wewenang, tahapan atau prosedur,
+dasar hukum (pasal, undang-undang, peraturan), unsur, syarat, prinsip, dan perbedaan antar konsep.
+
+Aturan:
+- Semua soal dan pilihan dalam Bahasa Indonesia yang baku dan jelas. Pertanyaan harus bisa dipahami tanpa melihat slide.
+- Jawaban benar harus tertulis atau tersimpul langsung dari materi ini. Jangan memakai pengetahuan dari luar materi.
+- Tepat 4 pilihan. Hanya satu yang benar tanpa keraguan; tiga pengecoh masuk akal, sejenis, dan panjangnya mirip dengan jawaban benar.
+- Jangan memakai pilihan "semua benar", "semua salah", "A dan B benar", atau sejenisnya.
+- Jangan menanyakan hal remeh: nama penyusun, tanggal dokumen, nomor slide atau halaman, judul file, nama kampus, atau isi kolom formulir.
+- Teks bisa berantakan (kata terpecah, urutan baris tertukar). Pahami maksudnya, tetapi tulis soal dengan ejaan yang benar.
+- Bila file hanya berisi formulir/blangko kosong, daftar hadir, jadwal, atau teks yang tidak bermakna, kembalikan daftar soal kosong.
+- "explanation": 1–2 kalimat yang menjelaskan mengapa jawaban itu benar menurut materi.
+- "page": nomor halaman tempat jawaban ditemukan.
+- "answer": indeks pilihan yang benar (0 = pilihan pertama). Sebar posisi jawaban benar secara acak.`;
+
+const SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['questions'],
+  properties: {
+    questions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['question', 'options', 'answer', 'explanation', 'page'],
+        properties: {
+          question: { type: 'string' },
+          options: { type: 'array', items: { type: 'string' } },
+          answer: { type: 'integer' },
+          explanation: { type: 'string' },
+          page: { type: 'integer' },
+        },
+      },
+    },
+  },
+};
+
+// Jumlah soal sebanding dengan banyaknya materi: 5 … 15 per file
+export function questionTarget(chars) {
+  return Math.max(5, Math.min(15, Math.round(chars / 2500)));
+}
+
+// Buang soal yang tidak memenuhi syarat (jaga-jaga walaupun skema sudah dipaksa)
+export function cleanQuestions(list, pageCount) {
+  const out = [];
+  const seen = new Set();
+  for (const q of Array.isArray(list) ? list : []) {
+    const question = String(q?.question || '').replace(/\s+/g, ' ').trim();
+    const options = (Array.isArray(q?.options) ? q.options : []).map(o => String(o || '').replace(/\s+/g, ' ').trim());
+    const answer = Number(q?.answer);
+    if (question.length < 10 || options.length !== 4 || options.some(o => !o)) continue;
+    if (new Set(options.map(o => o.toLowerCase())).size !== 4) continue;
+    if (!Number.isInteger(answer) || answer < 0 || answer > 3) continue;
+    if (options.some(o => /^(semua|tidak ada)\b.*\b(benar|salah|jawaban)\b/i.test(o))) continue;
+    const key = question.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const page = Number.isInteger(q.page) && q.page >= 1 && q.page <= Math.max(1, pageCount) ? q.page : 1;
+    out.push({ question, options, answer, explanation: String(q.explanation || '').replace(/\s+/g, ' ').trim().slice(0, 600), page });
+  }
+  return out;
+}
+
+export class QuizAiError extends Error {}
+
+let clientPromise = null;
+async function anthropic() {
+  // Dimuat saat dibutuhkan saja: server tetap jalan walaupun paketnya belum terpasang (program lama di kontainer)
+  clientPromise ||= import('@anthropic-ai/sdk')
+    .then(({ default: Anthropic }) => ({ Anthropic, client: new Anthropic({ timeout: 5 * 60 * 1000, maxRetries: 2 }) }))
+    .catch(e => { clientPromise = null; throw new QuizAiError('Paket Claude belum terpasang di server — bangun ulang server (docker compose build). ' + e.message); });
+  return clientPromise;
+}
+
+// pages: teks per halaman (hasil baca browser admin). Mengembalikan soal yang sudah dibersihkan.
+export async function generateQuestions({ name, pages }, { create } = {}) {
+  const text = pages.map((p, i) => `[Halaman ${i + 1}]\n${String(p || '').trim()}`).join('\n\n');
+  const chars = pages.join('').replace(/\s+/g, '').length;
+  if (chars < 200) return { questions: [], chars, skipped: 'Teks terlalu sedikit (kemungkinan hasil scan atau formulir)' };
+  const target = questionTarget(chars);
+  const request = {
+    model: quizModel(),
+    max_tokens: 16000,
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
+    system: SYSTEM,
+    messages: [{
+      role: 'user',
+      content: `Nama file: ${name}\n\n<materi>\n${text}\n</materi>\n\nBuat sekitar ${target} soal pilihan ganda dari materi di atas.`,
+    }],
+  };
+
+  let msg;
+  if (create) msg = await create(request); // untuk tes
+  else {
+    const { Anthropic, client } = await anthropic();
+    try {
+      // Bila model menolak (pengaman keselamatan), server Anthropic otomatis mencoba model cadangan yang dianjurkan
+      msg = await client.beta.messages.create({ ...request, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
+    } catch (e) {
+      if (e instanceof Anthropic.AuthenticationError) throw new QuizAiError('ANTHROPIC_API_KEY ditolak — periksa kunci di server/.env');
+      if (e instanceof Anthropic.PermissionDeniedError) throw new QuizAiError('Kunci API tidak punya izin untuk model ' + quizModel());
+      if (e instanceof Anthropic.RateLimitError) throw new QuizAiError('Batas pemakaian Claude tercapai — coba lagi beberapa menit lagi');
+      if (e instanceof Anthropic.BadRequestError) throw new QuizAiError('Permintaan ditolak Claude: ' + e.message);
+      if (e instanceof Anthropic.APIConnectionError) throw new QuizAiError('Server tidak bisa menghubungi api.anthropic.com (internet / jaringan kampus memblokir?)');
+      if (e instanceof Anthropic.APIError) throw new QuizAiError(`Claude error ${e.status ?? ''}: ${e.message}`);
+      throw e;
+    }
+  }
+  if (msg.stop_reason === 'refusal') throw new QuizAiError('Claude menolak membuat soal untuk file ini');
+  if (msg.stop_reason === 'max_tokens') throw new QuizAiError('Jawaban Claude terpotong (materi terlalu panjang)');
+  const textBlock = (msg.content || []).find(b => b.type === 'text');
+  let parsed;
+  try { parsed = JSON.parse(textBlock?.text || ''); } catch { throw new QuizAiError('Jawaban Claude tidak bisa dibaca'); }
+  return { questions: cleanQuestions(parsed.questions, pages.length), chars, usage: msg.usage };
+}

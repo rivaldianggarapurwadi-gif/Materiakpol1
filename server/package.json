@@ -4,7 +4,9 @@
   "private": true,
   "description": "Self-hosted backend for Materi AKPOL: API, resumable uploads, HLS video pipeline.",
   "type": "module",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning src/app.js",
     "worker": "node --disable-warning=ExperimentalWarning src/worker.js",
@@ -14,6 +16,7 @@
     "test:e2e:drive": "node test/e2e-drive-mode.cjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.8.0",
     "@tus/file-store": "2.1.1",
     "@tus/server": "2.4.6",
     "express": "4.22.3"

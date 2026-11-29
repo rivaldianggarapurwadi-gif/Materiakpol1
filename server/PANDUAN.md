@@ -257,6 +257,31 @@ Semua perintah dijalankan dari folder `Materiakpol1/server`.
 
 Mengganti kata sandi otomatis mengeluarkan admin itu dari semua perangkat.
 
+## 7a. Kuis buatan AI (Claude)
+
+Tombol **📝 Kuis** di tiap mapel memakai soal yang disusun Claude dari materi di folder itu. Soal dibuat **sekali per file**
+atas permintaan admin, disimpan di database server, lalu dipakai semua taruna (taruna tidak memicu biaya apa pun).
+File yang belum punya soal AI tetap mendapat soal otomatis biasa.
+
+1. Buat kunci API di <https://platform.claude.com> → *Settings → API keys* (perlu saldo / metode pembayaran).
+2. Di server, isi `server/.env`:
+   ```
+   ANTHROPIC_API_KEY=sk-ant-...
+   QUIZ_MODEL=claude-opus-5-5
+   ```
+3. Bangun ulang dan jalankan ulang server (paket Claude ikut terpasang):
+   ```bash
+   cd ~/Materiakpol1/server && docker compose build app && docker compose up -d
+   ```
+4. Cek server bisa menjangkau Claude:
+   ```bash
+   docker compose exec app node -e "fetch('https://api.anthropic.com').then(r=>console.log('OK',r.status),e=>console.log('GAGAL',e.message))"
+   ```
+5. Masuk sebagai admin → buka mapel → **📝 Kuis** → **Buat soal AI**. Biarkan halaman terbuka; ± 1 menit per file.
+
+Perkiraan biaya: ± Rp2.000–4.000 per file materi (sekali saja). File hasil scan (tanpa teks) dan blangko kosong
+tidak dikirim / tidak menghasilkan soal. Hapus file = soal AI-nya ikut terhapus.
+
 ## 8. Cadangan dan pemulihan
 
 **Otomatis setiap malam pukul 02:30**: database disalin ke `<folder data>/backups/` (14 hari terakhir disimpan).
