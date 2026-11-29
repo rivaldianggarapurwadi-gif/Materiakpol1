@@ -76,9 +76,10 @@ const SCHEMA = {
   },
 };
 
-// Jumlah soal sebanding dengan banyaknya materi: 5 … 15 per file
-export function questionTarget(chars) {
-  return Math.max(5, Math.min(15, Math.round(chars / 2500)));
+// Jumlah soal per permintaan: ± 20 (materi yang pendek boleh menghasilkan lebih sedikit)
+export const QUESTIONS_PER_REQUEST = 20;
+export function questionTarget() {
+  return QUESTIONS_PER_REQUEST;
 }
 
 // Buang soal yang tidak memenuhi syarat (jaga-jaga walaupun skema sudah dipaksa)
@@ -138,7 +139,7 @@ export async function generateQuestions({ name, pages, avoid = [], retry = false
   const text = pages.map((p, i) => `[Halaman ${i + 1}]\n${String(p || '').trim()}`).join('\n\n');
   const chars = pages.join('').replace(/\s+/g, '').length;
   if (chars < 200) return { questions: [], chars, skipped: 'Teks terlalu sedikit (kemungkinan hasil scan atau formulir)' };
-  const target = questionTarget(chars);
+  const target = questionTarget();
   const request = {
     model: quizModel(),
     max_tokens: 16000,
@@ -153,7 +154,7 @@ export async function generateQuestions({ name, pages, avoid = [], retry = false
           + `Jangan mengulang atau sekadar mengubah kata soal yang sudah ada. Selama materi masih punya detail yang belum ditanyakan, `
           + `buat minimal 3 soal baru; kembalikan daftar kosong hanya bila seluruh isi materi benar-benar sudah ditanyakan.`
           + (retry ? ` Percobaan sebelumnya hanya mengulang soal lama — kali ini pastikan setiap soal benar-benar baru.` : '')
-        : `Buat sekitar ${target} soal pilihan ganda dari materi di atas.`),
+        : `Buat sekitar ${target} soal pilihan ganda dari materi di atas, tersebar ke seluruh bagian materi. Bila materinya pendek, buat sebanyak yang bisa tanpa mengulang.`),
     }],
   };
 

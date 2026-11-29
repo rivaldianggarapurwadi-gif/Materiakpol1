@@ -64,8 +64,7 @@ test('only good questions are kept', () => {
   ], 2);
   assert.equal(out.length, 2);
   assert.equal(out[1].page, 1);
-  assert.equal(questionTarget(500), 5);
-  assert.equal(questionTarget(1_000_000), 15);
+  assert.equal(questionTarget(), 20);
 });
 
 test('students can read, only admins can generate', async () => {

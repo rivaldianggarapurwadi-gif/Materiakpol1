@@ -279,7 +279,7 @@ File yang belum punya soal AI tetap mendapat soal otomatis biasa.
    ```
 5. Masuk sebagai admin → buka mapel → **📝 Kuis** → **Buat soal AI**. Biarkan halaman terbuka; ± 1 menit per file.
 
-Perkiraan biaya dengan `claude-haiku-5-5` (bawaan, termurah): ± Rp50–150 per file materi, sekali saja.
+Perkiraan biaya dengan `claude-haiku-5-5` (bawaan, termurah): ± Rp100–250 per file materi setiap kali dibuatkan ± 20 soal.
 Dengan `claude-opus-5-5` soalnya lebih tajam tetapi ± 40× lebih mahal (± Rp2.000–4.000 per file). File hasil scan (tanpa teks) dan blangko kosong
 tidak dikirim / tidak menghasilkan soal. Hapus file = soal AI-nya ikut terhapus.
 
