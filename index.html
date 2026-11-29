@@ -2577,6 +2577,20 @@ function quizSources(folderId) {
   walk(folderId, 0);
   return out.slice(0, 40);
 }
+// Teks satu halaman PDF. page.getTextContent() memakai `for await` pada ReadableStream, yang tidak didukung
+// Safari — jadi stream dibaca sendiri dengan reader.read() (jalan di semua browser).
+async function pdfPageText(page) {
+  const reader = page.streamTextContent({ includeMarkedContent: false }).getReader();
+  let out = '';
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      for (const x of value.items || []) if (typeof x.str === 'string') out += x.str + (x.hasEOL ? '\n' : ' ');
+    }
+  } finally { reader.releaseLock?.(); }
+  return out;
+}
 async function quizPages(it) {
   if (quizTextCache.has(it.id)) return quizTextCache.get(it.id);
   const url = quizFileUrl(it);
@@ -2589,10 +2603,7 @@ async function quizPages(it) {
     const task = lib.getDocument({ url, isEvalSupported: false });
     const doc = await task.promise;
     try {
-      for (let n = 1; n <= Math.min(doc.numPages, 80); n++) {
-        const tc = await (await doc.getPage(n)).getTextContent();
-        pages.push(tc.items.map(x => x.str + (x.hasEOL ? '\n' : ' ')).join(''));
-      }
+      for (let n = 1; n <= Math.min(doc.numPages, 80); n++) pages.push(await pdfPageText(await doc.getPage(n)));
     } finally { task.destroy(); }
   }
   quizTextCache.set(it.id, pages);
@@ -2615,7 +2626,7 @@ async function startQuiz() {
       if (ov.hidden) return;
       quizShow(stateCard('study', 'Kentung sedang membaca materi…', `Menyiapkan soal dari ${files.length} file (${k + 1}/${files.length})<br><small>${esc(files[k].name)}</small>`));
       try { docs.push({ id: files[k].id, name: files[k].name, pages: await quizPages(files[k]) }); }
-      catch (e) { console.warn('Kuis: tidak bisa membaca', files[k].name, e); QUIZ.failed.push(files[k].name); }
+      catch (e) { console.warn('Kuis: tidak bisa membaca', files[k].name, e); QUIZ.failed.push({ name: files[k].name, error: String(e && e.message || e).slice(0, 120) }); }
     }
     QUIZ.docs = docs;
     await newQuizRound();
@@ -2632,7 +2643,7 @@ async function newQuizRound() {
     const docs = QUIZ.docs || [];
     const per = docs.map(d => ({ name: d.name, pages: d.pages.length, chars: d.pages.join('').replace(/\s+/g, '').length }));
     const rows = per.map(d => `<li>${esc(d.name)} — ${d.pages} hal., ${d.chars < 40 * d.pages ? '<b>hampir tanpa teks (kemungkinan hasil scan)</b>' : d.chars.toLocaleString('id-ID') + ' huruf'}</li>`).join('')
-      + (QUIZ.failed || []).map(n => `<li>${esc(n)} — <b>gagal dibaca</b></li>`).join('');
+      + (QUIZ.failed || []).map(f => `<li>${esc(f.name)} — <b>gagal dibaca</b>${f.error ? ` <small>(${esc(f.error)})</small>` : ''}</li>`).join('');
     quizShow(stateCard('think', 'Materinya belum cukup untuk kuis',
       'Kuis dibuat dari teks file PDF, PowerPoint dan Word di folder ini. Video, gambar dan PDF hasil scan (tanpa teks) belum bisa dipakai.'
       + (rows ? `<ul class="quiz-diag">${rows}</ul>` : ''),
