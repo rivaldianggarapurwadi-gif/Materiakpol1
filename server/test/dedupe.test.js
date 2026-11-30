@@ -32,3 +32,15 @@ test('big office files get more time to convert', () => {
   assert.equal(Math.round(officeTimeoutMs(55 * 1048576) / 60000), 18);
   assert.equal(officeTimeoutMs(500 * 1048576), 30 * 60000);
 });
+
+test('password-protected Office files are recognised (LibreOffice silently makes no PDF for them)', async () => {
+  const { sniffOffice, officeToPdf } = await import('../src/media.js');
+  const dir = fs.mkdtempSync(path.join(tmp, 'sniff-'));
+  const ole = Buffer.from('d0cf11e0a1b11ae1', 'hex');
+  const write = (name, buf) => { fs.writeFileSync(path.join(dir, name), buf); return path.join(dir, name); };
+  const locked = write('locked.ppt', Buffer.concat([ole, Buffer.alloc(500), Buffer.from('EncryptedPackage', 'utf16le'), Buffer.alloc(100)]));
+  assert.equal(await sniffOffice(locked), 'encrypted');
+  assert.equal(await sniffOffice(write('old.ppt', Buffer.concat([ole, Buffer.alloc(600)]))), 'ole');
+  assert.equal(await sniffOffice(write('new.ppt', Buffer.from('PK\u0003\u0004rest'))), 'zip');
+  await assert.rejects(officeToPdf(locked, path.join(dir, 'out.pdf')), /dilindungi kata sandi/);
+});

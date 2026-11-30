@@ -187,6 +187,18 @@ const PDF_OPTS = JSON.stringify({
   Quality: { type: 'long', value: '80' },
 });
 const MODERN = { '.ppt': 'pptx', '.pps': 'pptx', '.doc': 'docx', '.xls': 'xlsx' };
+// Isi file sebenarnya: Office terenkripsi (kata sandi untuk membuka) disimpan dalam wadah OLE berisi "EncryptedPackage"
+const OLE = Buffer.from('d0cf11e0a1b11ae1', 'hex');
+const ENCRYPTED = Buffer.from('EncryptedPackage', 'utf16le');
+export async function sniffOffice(file) {
+  const buf = await fsp.readFile(file);
+  if (buf.subarray(0, 4).toString('latin1') === 'PK\u0003\u0004') return 'zip';
+  if (buf.subarray(0, 8).equals(OLE)) return buf.includes(ENCRYPTED) ? 'encrypted' : 'ole';
+  if (buf.subarray(0, 5).toString('latin1') === '%PDF-') return 'pdf';
+  return 'other';
+}
+const LOCKED_MSG = 'File dilindungi kata sandi, jadi tidak bisa dipratinjau. Buka di PowerPoint/Word dengan kata sandinya, '
+  + 'simpan ulang tanpa kata sandi (File → Info → Lindungi → hapus kata sandi), lalu upload lagi.';
 export function officeTimeoutMs(bytes) {
   // 5 menit minimal, + 20 detik per MB, maksimal 30 menit
   return Math.min(30 * 60000, Math.max(5 * 60000, Math.round(bytes / 1048576) * 20000));
@@ -197,6 +209,9 @@ export async function officeToPdf(input, out) {
     const ext = (path.extname(input) || '.bin').toLowerCase();
     const src = path.join(work, 'source' + ext);
     await fsp.copyFile(input, src);
+    const kind = await sniffOffice(src);
+    if (kind === 'encrypted') throw new Error(LOCKED_MSG);
+    if (kind === 'pdf') { await fsp.copyFile(src, out); return; } // sebenarnya sudah PDF
     const timeoutMs = officeTimeoutMs((await fsp.stat(src)).size);
     const soffice = (args, label) => run('soffice', [`-env:UserInstallation=file://${work}/profile`, '--headless', '--norestore', ...args], { timeoutMs })
       .catch(e => { throw new Error(`${label}: ${/kode null/.test(e.message) ? `terlalu lama (> ${Math.round(timeoutMs / 60000)} menit)` : e.message}`); });
@@ -206,7 +221,7 @@ export async function officeToPdf(input, out) {
       const target = compress ? `pdf:${filter}:${PDF_OPTS}` : 'pdf';
       await fsp.rm(path.join(work, 'source.pdf'), { force: true });
       await soffice(['--convert-to', target, '--outdir', work, file], 'LibreOffice gagal membuat PDF');
-      if (!fs.existsSync(path.join(work, 'source.pdf'))) throw new Error('LibreOffice tidak menghasilkan PDF (file rusak atau dilindungi kata sandi?)');
+      if (!fs.existsSync(path.join(work, 'source.pdf'))) throw new Error('LibreOffice tidak bisa membuka file ini (rusak, dilindungi kata sandi, atau bukan file Office yang sah)');
     };
     try {
       try { await toPdf(src); }
