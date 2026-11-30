@@ -583,6 +583,7 @@ body.at-home .toolbar { margin: -31px 0 30px; padding: 0 clamp(0px, 4vw, 56px); 
 .file-actions { display: flex; flex-shrink: 0; gap: 6px; opacity: 1; }
 .proc-badge { justify-self: start; margin-top: 2px; padding: 1px 8px; background: var(--gold-soft); color: var(--ink); border: 2px solid var(--outline); border-radius: 999px; font: 800 11px/1.5 Nunito, sans-serif; }
 .proc-badge.failed { background: var(--red-soft); color: var(--red); }
+.proc-error { justify-self: start; margin-top: 2px; color: var(--red); font: 700 12px/1.45 Nunito, sans-serif; overflow-wrap: anywhere; }
 .file-item.dragging { background: var(--paper-2); border-left: 0; opacity: .4; }
 .file-item.drag-over-folder { background: var(--gold-soft) !important; border-left: 0; outline: 3px dashed var(--outline); outline-offset: -4px; }
 .drag-ghost { background: var(--ink); color: #fff; border: 2px solid var(--gold); border-radius: 10px; font-weight: 800; }

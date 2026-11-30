@@ -481,7 +481,7 @@
 @media(max-width:700px) { .video-grid { grid-template-columns:1fr; } }
 
 </style>
-<link rel="stylesheet" href="assets/theme.css?v=quiz-5">
+<link rel="stylesheet" href="assets/theme.css?v=quiz-6">
 </head>
 <body>
 <a class="skip-link" href="#library">Langsung ke materi</a>
@@ -1778,6 +1778,7 @@ function rowHtml(item, { manage = false, showPath = false } = {}) {
           <span class="file-name ${item.is_folder ? 'folder-name' : ''}">${esc(item.name)}</span>
           <span class="file-meta">${meta.join(' · ')}</span>
           ${proc ? `<span class="proc-badge ${item.status==='failed'?'failed':''}" title="${esc(item.error||'')}">${item.status==='failed'?'⚠️':'⏳'} ${proc}</span>` : ''}
+          ${manage && item.status === 'failed' && item.error ? `<span class="proc-error admin-only">Alasan: ${esc(item.error)}</span>` : ''}
         </span>
         ${!item.is_folder && isNew(item) ? '<span class="new-chip">BARU</span>' : ''}
         ${item.is_folder ? ROW_ICON.chevron : ''}
