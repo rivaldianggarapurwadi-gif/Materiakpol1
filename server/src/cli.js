@@ -17,6 +17,7 @@ const HELP = `Materi AKPOL — perintah admin
                             Proses ulang file (gagal / hasil proses hilang setelah pemulihan / semua video)
   migrate-drive [URL]       Pindahkan semua materi dari Google Drive (URL Web App Apps Script)
   fix-extensions            Beri ekstensi (.mp4, .pptx, …) pada file tanpa ekstensi agar bisa diputar/dipratinjau
+  dedupe [--apply]          Hapus file kembar (nama & ukuran sama di folder yang sama); tanpa --apply: hanya daftar
   organize-mapel [--apply]  Rapikan materi ke satu folder per mapel + subfolder Video/PPT/Tentir
                             (tanpa --apply: hanya rencana)
   loadtest [URL] [--max N]  Uji beban: berapa orang bisa menonton bersamaan (hanya membaca)
@@ -137,6 +138,11 @@ async function main([cmd, ...args]) {
     case 'migrate-drive': {
       const { migrateFromDrive } = await import('./migrate.js');
       await migrateFromDrive(args[0]);
+      break;
+    }
+    case 'dedupe': {
+      const { dedupe } = await import('./dedupe.js');
+      await dedupe({ apply: args.includes('--apply') });
       break;
     }
     case 'organize-mapel': {

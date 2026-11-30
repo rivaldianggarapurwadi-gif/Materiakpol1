@@ -177,16 +177,54 @@ export async function imageThumb(input, out) {
 }
 
 // Office → PDF with LibreOffice (headless) for in-browser preview.
+// Gambar dikompres (maks. 150 dpi): konversi lebih cepat dan PDF jauh lebih kecil (PPT 55 MB → PDF ± 10 MB, enak dibuka di HP).
+// Waktu maksimum menyesuaikan ukuran file. Bila gagal, file lama (.ppt/.doc) dicoba lewat format baru (.pptx/.docx) dulu.
+const PDF_FILTER = { '.ppt': 'impress_pdf_Export', '.pptx': 'impress_pdf_Export', '.pps': 'impress_pdf_Export', '.ppsx': 'impress_pdf_Export',
+  '.odp': 'impress_pdf_Export', '.xls': 'calc_pdf_Export', '.xlsx': 'calc_pdf_Export', '.ods': 'calc_pdf_Export' };
+const PDF_OPTS = JSON.stringify({
+  ReduceImageResolution: { type: 'boolean', value: 'true' },
+  MaxImageResolution: { type: 'long', value: '150' },
+  Quality: { type: 'long', value: '80' },
+});
+const MODERN = { '.ppt': 'pptx', '.pps': 'pptx', '.doc': 'docx', '.xls': 'xlsx' };
+export function officeTimeoutMs(bytes) {
+  // 5 menit minimal, + 20 detik per MB, maksimal 30 menit
+  return Math.min(30 * 60000, Math.max(5 * 60000, Math.round(bytes / 1048576) * 20000));
+}
 export async function officeToPdf(input, out) {
   const work = await fsp.mkdtemp(path.join(os.tmpdir(), 'akpol-lo-'));
   try {
-    const ext = path.extname(input) || '.bin';
+    const ext = (path.extname(input) || '.bin').toLowerCase();
     const src = path.join(work, 'source' + ext);
     await fsp.copyFile(input, src);
-    await run('soffice', [
-      `-env:UserInstallation=file://${work}/profile`,
-      '--headless', '--norestore', '--convert-to', 'pdf', '--outdir', work, src,
-    ], { timeoutMs: 5 * 60000 });
+    const timeoutMs = officeTimeoutMs((await fsp.stat(src)).size);
+    const soffice = (args, label) => run('soffice', [`-env:UserInstallation=file://${work}/profile`, '--headless', '--norestore', ...args], { timeoutMs })
+      .catch(e => { throw new Error(`${label}: ${/kode null/.test(e.message) ? `terlalu lama (> ${Math.round(timeoutMs / 60000)} menit)` : e.message}`); });
+    const toPdf = async (file, compress = true) => {
+      const fx = path.extname(file).toLowerCase();
+      const filter = PDF_FILTER[fx] || 'writer_pdf_Export';
+      const target = compress ? `pdf:${filter}:${PDF_OPTS}` : 'pdf';
+      await fsp.rm(path.join(work, 'source.pdf'), { force: true });
+      await soffice(['--convert-to', target, '--outdir', work, file], 'LibreOffice gagal membuat PDF');
+      if (!fs.existsSync(path.join(work, 'source.pdf'))) throw new Error('LibreOffice tidak menghasilkan PDF (file rusak atau dilindungi kata sandi?)');
+    };
+    try {
+      try { await toPdf(src); }
+      catch (e) {
+        if (/terlalu lama/.test(e.message)) throw e;
+        await toPdf(src, false); // LibreOffice lama yang belum mengenal opsi kompresi
+      }
+    } catch (e) {
+      if (!MODERN[ext] || /terlalu lama/.test(e.message)) throw e;
+      // format lama → format baru → PDF (mengatasi sebagian file .ppt/.doc lama yang gagal langsung)
+      const modern = path.join(work, 'modern');
+      await fsp.mkdir(modern);
+      await soffice(['--convert-to', MODERN[ext], '--outdir', modern, src], 'Konversi ke format baru gagal');
+      const conv = path.join(modern, 'source.' + MODERN[ext]);
+      if (!fs.existsSync(conv)) throw e;
+      await fsp.rename(conv, path.join(work, 'source.' + MODERN[ext]));
+      await toPdf(path.join(work, 'source.' + MODERN[ext]));
+    }
     await fsp.rename(path.join(work, 'source.pdf'), out).catch(async () => {
       await fsp.copyFile(path.join(work, 'source.pdf'), out);
     });
