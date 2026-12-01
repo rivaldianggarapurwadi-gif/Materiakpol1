@@ -481,7 +481,7 @@
 @media(max-width:700px) { .video-grid { grid-template-columns:1fr; } }
 
 </style>
-<link rel="stylesheet" href="assets/theme.css?v=quiz-6">
+<link rel="stylesheet" href="assets/theme.css?v=quiz-7">
 </head>
 <body>
 <a class="skip-link" href="#library">Langsung ke materi</a>
@@ -2732,7 +2732,7 @@ async function quizMakeAi(mode = 'missing') {
 }
 function quizShuffle(a) { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 async function newQuizRound() {
-  const COUNT = 10;
+  const COUNT = quizCount() === 'all' ? Infinity : quizCount();
   // 1) soal AI (diacak, pilihan juga diacak)
   // soal yang belum pernah dikerjakan didahulukan (termasuk soal baru yang baru ditambahkan admin)
   const seen = quizSeen();
@@ -2784,7 +2784,7 @@ function renderQuizQuestion() {
         ${q.removed ? '<small>(soal sudah dihapus dari bank soal)</small>' : ''}</p>
     </div>`;
   }
-  quizShow(`${QUIZ.i === 0 && !answered ? quizAdminBar() : ''}
+  quizShow(`${QUIZ.i === 0 && !answered ? quizAdminBar() + quizToolbar() : ''}
     <div class="quiz-progress"><span>Soal ${QUIZ.i + 1} dari ${n}</span><div class="quiz-bar"><i style="width:${(done / n) * 100}%"></i></div></div>
     <div class="quiz-q">${q.prompt}</div>
     <div class="quiz-opts">${q.options.map((o, k) => `<button class="quiz-opt${optCls(k)}" type="button" data-k="${k}" onclick="quizPick(${k})"${answered ? ' disabled' : ''}><span class="quiz-key">${'ABCD'[k]}</span><span class="quiz-text">${esc(o)}</span></button>`).join('')}</div>
@@ -2803,6 +2803,62 @@ function quizPick(k) {
   renderQuizQuestion();
 }
 // "Binmas › PPT › file.pptx": terlihat jelas bila sebuah file tersimpan di mapel yang salah
+// Jumlah soal per kuis (disimpan per browser): 10, 20, 50 atau semua soal
+const quizCount = () => { const v = store('akpol_quiz_count', 10); return v === 'all' ? 'all' : Number(v) || 10; };
+function quizSetCount(v) { storeSet('akpol_quiz_count', v === 'all' ? 'all' : Number(v)); newQuizRound(); }
+function quizToolbar() {
+  const total = quizAiCount();
+  if (!total) return '';
+  const c = quizCount();
+  const opt = (v, label) => `<option value="${v}"${String(c) === String(v) ? ' selected' : ''}>${label}</option>`;
+  return `<div class="quiz-toolbar">
+    <label>Jumlah soal <select onchange="quizSetCount(this.value)">${opt(10, '10')}${opt(20, '20')}${opt(50, '50')}${opt('all', `Semua (${total})`)}</select></label>
+    <button class="btn small" type="button" onclick="quizBank()">📚 Lihat semua soal (${total})</button>
+  </div>`;
+}
+// Bank soal: semua soal AI di folder ini, lengkap dengan kunci jawaban dan pembahasan
+function quizBank(filter = '') {
+  const files = quizAiUsable().filter(f => f.questions.length);
+  const f = String(filter).toLowerCase();
+  let n = 0;
+  const body = files.map(file => {
+    const qs = file.questions.filter(q => !f || (q.question + ' ' + q.options.join(' ') + ' ' + (q.explanation || '')).toLowerCase().includes(f));
+    if (!qs.length) return '';
+    return `<section class="bank-file"><h4>📄 ${esc(quizSourcePath({ id: file.id, name: file.name }))} <small>(${qs.length} soal)</small></h4><ol start="${n + 1}">${qs.map(q => {
+      n++;
+      return `<li class="bank-q"><div class="bank-question">${esc(q.question)}</div>
+        <ul class="bank-opts">${q.options.map((o, k) => `<li class="${k === q.answer ? 'right' : ''}"><b>${'ABCD'[k]}.</b> ${esc(o)}${k === q.answer ? ' ✅' : ''}</li>`).join('')}</ul>
+        ${q.explanation ? `<div class="bank-explain">💡 ${esc(q.explanation)}</div>` : ''}
+        <small class="bank-src">hal. ${q.page} · <button class="link-btn" type="button" onclick="openViewer('${file.id}')">Buka materi</button>${SERVER && isAdmin ? ` · <button class="link-btn" type="button" onclick="quizBankRemove('${file.id}', '${quizHash(q.question)}')">🗑 Hapus</button>` : ''}</small></li>`;
+    }).join('')}</ol></section>`;
+  }).join('');
+  quizShow(`<div class="quiz-bank">
+    <div class="bank-head"><button class="btn small" type="button" onclick="newQuizRound()">← Kembali ke kuis</button>
+      <input type="search" class="bank-search" placeholder="Cari soal…" value="${esc(filter)}" oninput="quizBankSearch(this.value)"></div>
+    <p class="bank-count">${n} soal${f ? ' cocok' : ''} di <b>${esc(QUIZ.folder.name)}</b></p>
+    ${body || '<p>Tidak ada soal yang cocok.</p>'}
+  </div>`);
+}
+let quizBankTimer = null;
+function quizBankSearch(v) {
+  clearTimeout(quizBankTimer);
+  quizBankTimer = setTimeout(() => {
+    quizBank(v);
+    const el = document.querySelector('.bank-search');
+    if (el) { el.focus(); el.setSelectionRange(v.length, v.length); }
+  }, 250);
+}
+async function quizBankRemove(fileId, hash) {
+  const file = QUIZ.ai.find(a => a.id === fileId);
+  const q = file && file.questions.find(x => quizHash(x.question) === hash);
+  if (!q || !confirm('Hapus soal ini dari bank soal?')) return;
+  try {
+    await apiCall(fetch('api/quiz/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: fileId, question: q.question }) }));
+    file.questions = file.questions.filter(x => x !== q);
+    toast('Soal dihapus dari bank soal', 'success');
+    quizBank(document.querySelector('.bank-search')?.value || '');
+  } catch (e) { toast(e.message, 'error'); }
+}
 function quizSourcePath(src) {
   const it = allItems.find(i => i.id === src.id);
   return it && it.folder_id ? folderPathName(it.folder_id) + ' › ' + src.name : src.name;
@@ -2841,8 +2897,8 @@ function quizResult() {
       <h3>${title}</h3>
       <p class="quiz-score"><b>${score}</b> dari ${n} benar · nilai <b>${pct}</b></p>
       <p class="quiz-best">Nilai terbaik di folder ini: <b>${best}</b></p>
-      ${quizAdminBar()}
-      <div class="quiz-actions"><button class="btn primary" type="button" onclick="newQuizRound()">🔄 Kuis lagi</button><button class="btn" type="button" onclick="quizReview()">📖 Lihat pembahasan</button><button class="btn" type="button" onclick="closeQuiz()">Selesai</button></div>
+      ${quizAdminBar()}${quizToolbar()}
+      <div class="quiz-actions"><button class="btn primary" type="button" onclick="newQuizRound()">🔄 Kuis lagi</button><button class="btn" type="button" onclick="quizReview()">📖 Lihat pembahasan</button><button class="btn" type="button" onclick="quizBank()">📚 Semua soal</button><button class="btn" type="button" onclick="closeQuiz()">Selesai</button></div>
       <details class="quiz-review"><summary>Tinjau jawaban</summary><ol>${QUIZ.qs.map((q, i) => {
         const ok = QUIZ.picks[i] === q.answer;
         return `<li class="${ok ? 'ok' : 'no'}"><div>${q.prompt}</div><div>${ok ? '✅' : '❌'} Jawabanmu: ${esc(q.options[QUIZ.picks[i]] ?? '-')}${ok ? '' : ` · Benar: <b>${esc(q.options[q.answer])}</b>`}</div>${q.explain ? `<div class="quiz-review-explain">💡 ${esc(q.explain)}</div>` : ''}<small>📄 ${esc(quizSourcePath(q.source))} · hal. ${q.source.page} · <button class="link-btn" type="button" onclick="quizReview(${i})">Buka soal ini</button></small></li>`;
