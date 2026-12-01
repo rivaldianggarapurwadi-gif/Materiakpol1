@@ -481,7 +481,7 @@
 @media(max-width:700px) { .video-grid { grid-template-columns:1fr; } }
 
 </style>
-<link rel="stylesheet" href="assets/theme.css?v=quiz-7">
+<link rel="stylesheet" href="assets/theme.css?v=admin-1">
 </head>
 <body>
 <a class="skip-link" href="#library">Langsung ke materi</a>
@@ -503,6 +503,7 @@
     <a class="nav-link" data-page="files" href="./">Materi</a>
     <a class="nav-link" data-page="videos" href="?page=courses">Kursus</a>
     <a class="nav-link admin-only" data-page="upload" href="?page=upload">Upload</a>
+    <a class="nav-link admin-only server-only" data-page="admin" href="?page=admin">🔒 Admin</a>
     <button class="btn small server-only login-only" onclick="showLoginModal()" title="Masuk admin" aria-label="Masuk admin">
       <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
       <span class="lbl">Masuk admin</span>
@@ -723,6 +724,10 @@
   <a class="tab-link admin-only" data-page="upload" href="?page=upload">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V5"/><polyline points="7.5 9.5 12 5 16.5 9.5"/><path d="M5 16v2.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V16"/></svg>
     <span>Upload</span>
+  </a>
+  <a class="tab-link admin-only server-only" data-page="admin" href="?page=admin">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><circle cx="12" cy="16" r="1.4" fill="currentColor"/></svg>
+    <span>Admin</span>
   </a>
   <button class="tab-link server-only login-only" type="button" onclick="showLoginModal()">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
@@ -1042,7 +1047,11 @@ let viewerCurrentId = null;
 let viewerReturnFocus = null;
 let viewerPreviousOverflow = '';
 const pageName = new URLSearchParams(location.search).get('page');
-let currentView = pageName === 'courses' ? 'videos' : pageName === 'upload' ? 'upload' : 'files';
+let currentView = pageName === 'courses' ? 'videos' : pageName === 'upload' ? 'upload' : pageName === 'admin' && SERVER ? 'admin' : 'files';
+// Materi Admin (?page=admin): ruang file khusus admin, terpisah dari materi umum; file-nya hanya bisa dibuka dari halaman ini
+const ADMIN_SPACE = currentView === 'admin';
+const isManageView = () => currentView === 'upload' || currentView === 'admin';
+const ROOT_NAME = ADMIN_SPACE ? 'Materi Admin' : 'Semua Materi';
 let loaded = false; // daftar materi sudah pernah berhasil dimuat
 
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2); }
@@ -1298,7 +1307,12 @@ function sortItems(list) {
   return list.sort((a, b) => (b.is_folder - a.is_folder) || String(b.created_at).localeCompare(String(a.created_at)));
 }
 async function dbSelect() {
-  const d = await apiCall(fetch(API_URL + '?action=list', SERVER ? { cache: 'no-store' } : undefined));
+  let d;
+  try { d = await apiCall(fetch(API_URL + '?action=list' + (ADMIN_SPACE ? '&space=admin' : ''), SERVER ? { cache: 'no-store' } : undefined)); }
+  catch (e) {
+    if (ADMIN_SPACE && e.status === 401) { setAdmin(false, null); return []; } // belum masuk: halaman menampilkan ajakan masuk
+    throw e;
+  }
   serverVersion = d.version || 1;
   driveRootId = d.drive_folder || null;
   if (SERVER) setAdmin(!!d.admin, d.user);
@@ -1313,6 +1327,7 @@ function setAdmin(on, user) {
   isAdmin = on;
   document.body.classList.toggle('is-admin', on);
   if (SERVER) document.getElementById('adminName').textContent = on ? 'Keluar (' + (user || 'admin') + ')' : 'Keluar';
+  if (changed && ADMIN_SPACE) { if (!on) allItems = []; else if (loaded) { loadAndRender(); return; } }
   if (changed && loaded) { renderBreadcrumb(); renderStats(); renderFiles(); }
   if (changed && on) checkHealth();
 }
@@ -1463,7 +1478,7 @@ function setFolder(id, { push = true, restore = false } = {}) {
   renderBreadcrumb(); renderStats(); renderFiles();
   if (restore && scrollMemo.has(id || '')) return jumpScroll(scrollMemo.get(id || ''));
   // Folder baru: mulai dari atas. Di halaman Upload cukup sampai kepala daftar (panduan upload tidak perlu dilewati lagi).
-  const top = currentView === 'upload'
+  const top = isManageView()
     ? Math.max(0, document.getElementById('folderHead').getBoundingClientRect().top + scrollY - document.querySelector('header').offsetHeight - 14)
     : 0;
   if (scrollY > top) jumpScroll(top);
@@ -1527,7 +1542,7 @@ function getVisible() {
 
 function renderBreadcrumb() {
   const el = document.getElementById('breadcrumb');
-  let html = `<button type="button" class="breadcrumb-item ${currentPath.length===0?'active':''}" onclick="navigateTo(-1)">Semua Materi</button>`;
+  let html = `<button type="button" class="breadcrumb-item ${currentPath.length===0?'active':''}" onclick="navigateTo(-1)">${ROOT_NAME}</button>`;
   currentPath.forEach((p,i) => {
     const isLast = i===currentPath.length-1;
     html += `<span class="breadcrumb-sep" aria-hidden="true">›</span><button type="button" class="breadcrumb-item ${isLast?'active':''}" ${isLast?'aria-current="page"':''} onclick="navigateTo(${i})">${esc(p.name)}</button>`;
@@ -1550,7 +1565,7 @@ function renderStats() {
     if (folders.length) chips.push(`<span class="stat"><strong>${folders.length}</strong> folder</span>`);
     if (vids) chips.push(`<span class="stat"><strong>${vids}</strong> video</span>`);
     if (files.length - vids) chips.push(`<span class="stat"><strong>${files.length - vids}</strong> dokumen</span>`);
-    if (total && currentView === 'upload') chips.push(`<span class="stat">${fmtSize(total)}</span>`);
+    if (total && isManageView()) chips.push(`<span class="stat">${fmtSize(total)}</span>`);
   }
   el.innerHTML = chips.join('');
 }
@@ -1560,27 +1575,27 @@ function renderFolderHead() {
   renderFolderExams();
   const q = searchQuery();
   const cur = currentPath[currentPath.length - 1];
-  const gated = currentView === 'upload' && !canEdit();
+  const gated = isManageView() && !canEdit();
   document.getElementById('folderHead').hidden = gated;
   document.getElementById('folderHead').classList.toggle('has-kentung', !!(q || cur));
   document.getElementById('toolbar').hidden = gated;
-  document.getElementById('folderTitle').textContent = q ? `Hasil untuk “${document.getElementById('searchInput').value.trim()}”` : cur ? cur.name : 'Semua Materi';
+  document.getElementById('folderTitle').textContent = q ? `Hasil untuk “${document.getElementById('searchInput').value.trim()}”` : cur ? cur.name : ROOT_NAME;
   document.getElementById('backBtn').hidden = !q && !cur;
   document.getElementById('backBtn').setAttribute('aria-label', q ? 'Tutup hasil pencarian' : 'Kembali ke folder sebelumnya');
   document.getElementById('breadcrumb').hidden = !!q || !cur;
   document.getElementById('sortToggle').hidden = !!q;
-  document.getElementById('quizBtn').hidden = !(SERVER && cur && !q && quizSources(cur.id).length);
+  document.getElementById('quizBtn').hidden = !(SERVER && !ADMIN_SPACE && cur && !q && quizSources(cur.id).length);
   document.querySelectorAll('#sortToggle button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sort === sortMode())));
   document.getElementById('folderKentung').innerHTML = q ? kentung('think', 88) : cur ? mapelArt(currentPath[0].name, 96) : '';
   const pj = !q && cur ? mapelPJ(currentPath[0].name) : [];
   document.getElementById('folderPJ').hidden = !pj.length;
   document.getElementById('folderPJ').innerHTML = pj.length ? `<span class="pj-label">Penanggung jawab</span>${pjChips(currentPath[0].name)}` : '';
-  document.getElementById('dzDest').textContent = cur ? currentPath.map(p => p.name).join(' › ') : 'Semua Materi (paling atas)';
+  document.getElementById('dzDest').textContent = cur ? currentPath.map(p => p.name).join(' › ') : ROOT_NAME + ' (paling atas)';
 }
 
 function configurePage() {
   const isVideo = currentView === 'videos';
-  const isUpload = currentView === 'upload';
+  const isUpload = isManageView();
   document.body.dataset.page = currentView;
   document.body.classList.add('is-loading');
   document.body.classList.toggle('at-home', currentView === 'files' && !new URLSearchParams(location.search).get('f'));
@@ -1596,13 +1611,15 @@ function configurePage() {
   });
   if (isVideo || isUpload) {
     // Mode Google Drive tidak punya admin: semua orang boleh menambah materi
-    document.getElementById('pageEyebrow').textContent = isVideo ? 'KURSUS VIDEO' : SERVER ? 'KHUSUS ADMIN' : 'BERBAGI MATERI';
-    document.getElementById('pageTitle').textContent = isVideo ? 'Tonton, ikuti, tuntaskan.' : 'Tambah materi baru';
-    document.getElementById('pageSub').textContent = isVideo
+    document.getElementById('pageEyebrow').textContent = isVideo ? 'KURSUS VIDEO' : ADMIN_SPACE ? '🔒 MATERI ADMIN' : SERVER ? 'KHUSUS ADMIN' : 'BERBAGI MATERI';
+    document.getElementById('pageTitle').textContent = isVideo ? 'Tonton, ikuti, tuntaskan.' : ADMIN_SPACE ? 'Materi khusus admin' : 'Tambah materi baru';
+    document.getElementById('pageSub').textContent = ADMIN_SPACE
+      ? 'File di sini tidak tampil di halaman Materi dan hanya bisa dibuka dari halaman ini oleh admin yang sudah masuk. Taruna tidak bisa melihat atau membukanya, walau punya link-nya.'
+      : isVideo
       ? 'Setiap folder berisi video menjadi satu kursus. Progresmu tersimpan di perangkat ini.'
       : 'Buka folder tujuan, lalu seret file ke kotak upload. ' + (SERVER ? 'Video otomatis dibuatkan versi 1080p–360p.' : 'File tersimpan di Google Drive.');
     document.getElementById('pageKentung').innerHTML = kentung(isVideo ? 'game' : 'laptop', 150, 'k-bob');
-    document.title = (isVideo ? 'Kursus' : 'Upload materi') + ' — Materi AKPOL';
+    document.title = (isVideo ? 'Kursus' : ADMIN_SPACE ? 'Materi Admin' : 'Upload materi') + ' — Materi AKPOL';
   }
 }
 
@@ -1634,7 +1651,7 @@ function folderPathName(folderId) {
   const parts = [];
   let f = allItems.find(i=>i.id===folderId);
   while (f) { parts.unshift(f.name); f = allItems.find(i=>i.id===f.folder_id); }
-  return parts.length ? parts.join(' › ') : 'Semua Materi';
+  return parts.length ? parts.join(' › ') : ROOT_NAME;
 }
 
 // ——— "Lanjutkan belajar": video yang belum selesai ditonton di perangkat ini ———
@@ -1933,12 +1950,12 @@ function renderFiles() {
   renderFolderHead();
 
   const body = document.getElementById('fileListBody');
-  const manage = currentView === 'upload';
+  const manage = isManageView();
   const dtp = document.getElementById('dropToParent');
   if (manage && !canEdit()) { // halaman Upload dibuka tanpa masuk admin
     document.getElementById('dragHint').style.display = 'none';
     dtp.classList.remove('visible');
-    body.innerHTML = stateCard('salute', 'Halaman ini khusus admin', 'Masuk dulu untuk upload, memindahkan, atau menghapus materi.', '<button class="btn primary" onclick="showLoginModal()">Masuk admin</button> <a class="btn" href="./">Lihat materi</a>');
+    body.innerHTML = stateCard('salute', 'Halaman ini khusus admin', ADMIN_SPACE ? 'Materi Admin hanya bisa dilihat dan dibuka oleh admin yang sudah masuk.' : 'Masuk dulu untuk upload, memindahkan, atau menghapus materi.', '<button class="btn primary" onclick="showLoginModal()">Masuk admin</button> <a class="btn" href="./">Lihat materi</a>');
     return;
   }
   const items = getVisible();
@@ -1964,7 +1981,7 @@ function renderFiles() {
 function showVideoModal() {
   document.getElementById('ytUrlInput').value = '';
   document.getElementById('ytTitleInput').value = '';
-  const where = currentView === 'videos' ? 'Semua Materi' : folderPathName(currentFolderId());
+  const where = currentView === 'videos' ? ROOT_NAME : folderPathName(currentFolderId());
   document.getElementById('videoModalFolder').textContent = 'Disimpan di: ' + where;
   openModal('videoModal', document.querySelector('#videoModal .btn.gold'));
 }
@@ -1983,7 +2000,7 @@ async function addYoutube() {
   }
   try {
     const folder_id = currentView === 'videos' ? null : currentFolderId();
-    const { item } = await apiPost('addLink', { url: 'https://www.youtube.com/watch?v=' + id, name: name || 'Video YouTube', folder_id });
+    const { item } = await apiPost('addLink', { url: 'https://www.youtube.com/watch?v=' + id, name: name || 'Video YouTube', folder_id, private: ADMIN_SPACE });
     allItems.unshift(item);
     hideModal('videoModal');
     renderStats(); renderFiles();
@@ -1998,7 +2015,7 @@ async function createFolder() {
   const name = document.getElementById('folderNameInput').value.trim();
   if (!name) return;
   try {
-    const { item } = await apiPost('createFolder', { name, folder_id: currentFolderId() });
+    const { item } = await apiPost('createFolder', { name, folder_id: currentFolderId(), private: ADMIN_SPACE });
     allItems.unshift(item);
     hideModal('folderModal');
     renderBreadcrumb(); renderStats(); renderFiles();
@@ -2023,7 +2040,7 @@ function isVideoFile(f) { return /^video\//.test(f.type) || /\.(mp4|m4v|mov|webm
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function handleFiles(fileInput) {
-  if (currentView !== 'upload') { toast('Buka halaman Upload untuk menambahkan materi.', 'info'); return; }
+  if (!isManageView()) { toast('Buka halaman Upload untuk menambahkan materi.', 'info'); return; }
   const files = Array.from(fileInput);
   if (!files.length) return;
   if (needAdmin()) return;
@@ -2170,7 +2187,7 @@ async function tusUpload(blob, name, mime, folderId, onProgress, onRetry) {
       retryDelays: [0, 1000, 3000, 5000, 10000, 15000, 20000, 30000, 30000, 30000, 60000, 60000, 60000, 60000, 60000, 60000, 60000],
       storeFingerprintForResuming: true,
       removeFingerprintOnSuccess: true,
-      metadata: { filename: name, filetype: mime || '', folder_id: folderId || '' },
+      metadata: { filename: name, filetype: mime || '', folder_id: folderId || '', ...(ADMIN_SPACE ? { private: '1' } : {}) },
       onProgress: sent => onProgress(sent),
       onShouldRetry: err => {
         const st = err.originalResponse ? err.originalResponse.getStatus() : 0;
@@ -2350,7 +2367,7 @@ function showMoveModal(id) {
   const add = (folder, depth) => {
     const fid = folder ? folder.id : null;
     const here = (item.folder_id || null) === fid;
-    rows.push(`<button type="button" class="pick-row" style="--depth:${depth}" ${here ? 'disabled' : ''} onclick="pickMove(${fid ? `'${fid}'` : 'null'})">${FOLDER_SVG}<span>${folder ? esc(folder.name) : 'Semua Materi (paling atas)'}</span>${here ? '<small>lokasi sekarang</small>' : ''}</button>`);
+    rows.push(`<button type="button" class="pick-row" style="--depth:${depth}" ${here ? 'disabled' : ''} onclick="pickMove(${fid ? `'${fid}'` : 'null'})">${FOLDER_SVG}<span>${folder ? esc(folder.name) : ROOT_NAME + ' (paling atas)'}</span>${here ? '<small>lokasi sekarang</small>' : ''}</button>`);
     if (depth > 20) return;
     allItems.filter(i => i.is_folder && (i.folder_id || null) === fid && i.id !== item.id) // folder tidak bisa masuk ke dirinya sendiri
       .sort((a, b) => natCmp(a.name, b.name)).forEach(c => add(c, depth + 1));
@@ -2363,7 +2380,7 @@ async function pickMove(folderId) {
   const id = moveId;
   hideModal('moveModal');
   const target = folderId ? allItems.find(i => i.id === folderId) : null;
-  await moveItem(id, folderId, target ? target.name : 'Semua Materi');
+  await moveItem(id, folderId, target ? target.name : ROOT_NAME);
 }
 
 // Ganti nama (hanya server sendiri)
@@ -3106,7 +3123,7 @@ async function onParentDrop(e) {
   if (!id) return;
   // Target = folder parent dari currentPath (satu level di atas)
   const parentId = currentPath.length >= 2 ? currentPath[currentPath.length-2].id : null;
-  const parentName = parentId ? currentPath[currentPath.length-2].name : 'Semua Materi';
+  const parentName = parentId ? currentPath[currentPath.length-2].name : ROOT_NAME;
   await moveItem(id, parentId, parentName);
 }
 
@@ -3132,7 +3149,7 @@ async function moveItem(itemId, targetFolderId, targetName) {
     // Update local state
     item.folder_id = targetFolderId;
     renderBreadcrumb(); renderStats(); renderFiles();
-    toast(`“${item.name}” dipindahkan ke ${targetName||'Semua Materi'}`);
+    toast(`“${item.name}” dipindahkan ke ${targetName||ROOT_NAME}`);
   } catch(e) {
     toast('Gagal memindahkan: ' + e.message, 'error');
   }
@@ -3144,7 +3161,7 @@ dz.addEventListener('dragleave',()=>dz.classList.remove('drag'));
 dz.addEventListener('drop',e=>{e.preventDefault();e.stopPropagation();dz.classList.remove('drag');if(!dragItemId)handleFiles(e.dataTransfer.files);});
 // Cegah browser membuka file saat file dari komputer dijatuhkan di luar upload zone; upload saja
 window.addEventListener('dragover',e=>{if(!dragItemId)e.preventDefault();});
-window.addEventListener('drop',e=>{if(dragItemId)return;e.preventDefault();if(e.dataTransfer.files.length && currentView === 'upload')handleFiles(e.dataTransfer.files);});
+window.addEventListener('drop',e=>{if(dragItemId)return;e.preventDefault();if(e.dataTransfer.files.length && isManageView())handleFiles(e.dataTransfer.files);});
 document.getElementById('videoInput').addEventListener('change',e=>{if(e.target.files.length)handleFiles(e.target.files);e.target.value='';});
 document.getElementById('fileInput').addEventListener('change',e=>{if(e.target.files.length)handleFiles(e.target.files);e.target.value='';});
 document.querySelectorAll('.modal-overlay').forEach(el=>el.addEventListener('click',e=>{if(e.target===el)hideModal(el.id);}));

@@ -37,6 +37,12 @@
 	}
 
 	handle_path /media/* {
+		# Materi Admin (/media/<jenis>/p_…): hanya untuk admin yang sedang masuk; app memeriksa cookie sesinya
+		@private path_regexp private ^/[a-z]+/p_
+		forward_auth @private app:3000 {
+			uri /api/private-check
+		}
+		header @private >Cache-Control "private, no-store"
 		root * /srv/media
 		header Cache-Control "public, max-age=86400"
 		@files path /files/*

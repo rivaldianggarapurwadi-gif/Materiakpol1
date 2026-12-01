@@ -25,11 +25,17 @@ function cleanName(name, fallback) {
   return n || fallback;
 }
 
-// A folder id from the client: null (root) or an existing folder.
-function targetFolder(folderId) {
+// Materi Admin: item rahasia punya id berawalan "p_". Tidak pernah ikut daftar publik, dan file-nya
+// (/media/<jenis>/p_…) hanya bisa dibuka admin yang sedang masuk (dicek Caddy lewat /api/private-check).
+export const PRIVATE_PREFIX = 'p_';
+export const isPrivate = id => String(id || '').startsWith(PRIVATE_PREFIX);
+export const PRIVATE_MEDIA_RE = /^\/[a-z]+\/p_/;
+
+// A folder id from the client: null (root) or an existing folder in the same area (public / Materi Admin).
+function targetFolder(folderId, priv = false) {
   if (folderId === null || folderId === undefined || folderId === '') return null;
   const f = items.get(String(folderId));
-  if (!f || !f.is_folder) throw bad('Folder tujuan tidak ditemukan');
+  if (!f || !f.is_folder || isPrivate(f.id) !== !!priv) throw bad('Folder tujuan tidak ditemukan');
   return f.id;
 }
 
@@ -76,14 +82,16 @@ export function createApp() {
     async onUploadCreate(req, upload) {
       const md = upload.metadata || {};
       if (!cleanName(md.filename, '')) throw { status_code: 400, body: 'Nama file kosong\n' };
-      try { targetFolder(md.folder_id); } catch (e) { throw { status_code: 400, body: e.message + '\n' }; }
+      try { targetFolder(md.folder_id, md.private === '1'); } catch (e) { throw { status_code: 400, body: e.message + '\n' }; }
       return { metadata: md };
     },
     async onUploadFinish(req, upload) {
       const md = upload.metadata || {};
       let folderId = null;
-      try { folderId = targetFolder(md.folder_id); } catch { /* folder deleted during upload → root */ }
+      const priv = md.private === '1';
+      try { folderId = targetFolder(md.folder_id, priv); } catch { /* folder deleted during upload → root */ }
       const item = await registerFile({
+        id: priv ? PRIVATE_PREFIX + uid() : undefined,
         srcPath: path.join(config.uploadDir, upload.id),
         name: cleanName(md.filename, 'file'),
         mime: String(md.filetype || '').slice(0, 100),
@@ -102,7 +110,11 @@ export function createApp() {
     const user = sessionUser(req.headers.cookie);
     if ((req.query.action || 'list') !== 'list') return res.status(400).json({ ok: false, error: 'Aksi tidak dikenal: ' + req.query.action });
     res.set('Cache-Control', 'no-store');
-    res.json({ ok: true, version: API_VERSION, admin: !!user, user: user || null, items: items.all().map(toApi) });
+    // space=admin: hanya Materi Admin (khusus admin); selain itu hanya materi umum
+    const admin = req.query.space === 'admin';
+    if (admin && !user) return res.status(401).json({ ok: false, error: 'Silakan masuk sebagai admin' });
+    res.json({ ok: true, version: API_VERSION, admin: !!user, user: user || null,
+      items: items.all().filter(i => isPrivate(i.id) === admin).map(toApi) });
   });
 
   app.get('/api/health', async (req, res) => {
@@ -151,7 +163,13 @@ export function createApp() {
 
   // ——— Kuis buatan AI ———
   // Semua orang membaca soal yang tersimpan; hanya admin yang meminta Claude membuat soal (berbayar).
+  // Caddy menanyakan ini sebelum menyajikan file Materi Admin
+  app.get('/api/private-check', (req, res) => {
+    res.set('Cache-Control', 'no-store').status(sessionUser(req.headers.cookie) ? 204 : 403).end();
+  });
+
   app.get('/api/quiz', (req, res) => {
+    if (isPrivate(req.query.folder) && !sessionUser(req.headers.cookie)) return res.status(401).json({ ok: false, error: 'Silakan masuk sebagai admin' });
     const files = items.subtree(String(req.query.folder || '')).filter(i => !i.is_folder);
     const byId = new Map(files.map(f => [f.id, f]));
     res.set('Cache-Control', 'no-store').json({
@@ -239,19 +257,21 @@ export function createApp() {
       case 'createFolder': {
         const name = cleanName(b.name, '');
         if (!name) throw bad('Nama folder kosong');
-        const item = items.insert({ id: uid(), name, is_folder: true, folder_id: targetFolder(b.folder_id) });
+        const priv = !!b.private;
+        const item = items.insert({ id: (priv ? PRIVATE_PREFIX : '') + uid(), name, is_folder: true, folder_id: targetFolder(b.folder_id, priv) });
         return { item: toApi(item) };
       }
       case 'addLink': {
         const m = String(b.url || '').match(YT_RE);
         if (!m) throw bad('Link YouTube tidak valid');
-        const item = items.insert({ id: uid(), name: cleanName(b.name, 'Video YouTube'), folder_id: targetFolder(b.folder_id), mime: 'video/youtube', url: m[0] });
+        const priv = !!b.private;
+        const item = items.insert({ id: (priv ? PRIVATE_PREFIX : '') + uid(), name: cleanName(b.name, 'Video YouTube'), folder_id: targetFolder(b.folder_id, priv), mime: 'video/youtube', url: m[0] });
         return { item: toApi(item) };
       }
       case 'move': {
         const item = items.get(String(b.id));
         if (!item) throw bad('Item tidak ditemukan');
-        const target = targetFolder(b.folder_id);
+        const target = targetFolder(b.folder_id, isPrivate(item.id)); // Materi Admin tidak bisa dipindah ke materi umum (dan sebaliknya)
         if (target && (target === item.id || items.isDescendant(target, item.id))) throw bad('Tidak bisa memindahkan folder ke dalam subfolder-nya sendiri');
         items.move(item.id, target);
         quizStore.resetSubject(items.subtree(item.id).map(i => i.id));
@@ -298,6 +318,10 @@ export function createApp() {
       res.type('application/javascript').set({ 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' }).send('window.AKPOL_SERVER = true;\n');
     });
     app.use('/media', (req, res, next) => {
+      if (PRIVATE_MEDIA_RE.test(req.path)) {
+        if (!sessionUser(req.headers.cookie)) return res.status(403).end();
+        res.setHeader('Cache-Control', 'private, no-store');
+      }
       if (req.query.dl === '1') res.setHeader('Content-Disposition', 'attachment');
       next();
     }, express.static(config.mediaDir, {
@@ -309,7 +333,7 @@ export function createApp() {
         }
         if (p.endsWith('.m3u8')) res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
         else if (p.endsWith('.ts')) res.setHeader('Content-Type', 'video/mp2t');
-        res.setHeader('Cache-Control', p.includes(`${path.sep}files${path.sep}`) ? 'public, max-age=3600' : 'public, max-age=86400');
+        if (!res.getHeader('Cache-Control')) res.setHeader('Cache-Control', p.includes(`${path.sep}files${path.sep}`) ? 'public, max-age=3600' : 'public, max-age=86400');
       },
     }));
     app.use('/vendor', express.static(path.join(config.siteDir, 'vendor'), {
