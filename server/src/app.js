@@ -10,6 +10,7 @@ import { config } from './config.js';
 import { db, items, toApi, enqueue, uid, now, ID_RE } from './db.js';
 import { placeFile, kindOf, itemKind, trashItem, diskFree } from './storage.js';
 import { aiEnabled, quizStore, generateQuestions, mergeQuestions, noNewReason, quizModel, QuizAiError, MAX_CHARS, MAX_PER_FILE } from './ai-quiz.js';
+import { track, stats } from './stats.js';
 import { COOKIE, login, logout, parseCookies, sessionUser, loginBlocked, loginFailed, loginSucceeded, admins } from './auth.js';
 
 export const API_VERSION = 3; // 1–2 = Google Apps Script, 3 = self-hosted server
@@ -248,7 +249,18 @@ export function createApp() {
       return { admin: !!user, user: user || null };
     }
 
-    // Everything else changes data → admin only
+    if (action === 'track') { // statistik pengunjung (dashboard admin); kunjungan admin tidak dihitung
+      if (!sessionUser(req.headers.cookie)) {
+        track({ kind: String(b.kind || ''), item: b.item, visitor: b.visitor, device: b.device, host: req.headers.host, ip: req.ip });
+      }
+      return {};
+    }
+
+    // Everything else is admin only
+    if (action === 'stats') {
+      if (!sessionUser(req.headers.cookie)) throw new HttpError(401, 'Silakan masuk sebagai admin');
+      return { stats: { ...stats(), disk: await diskFree() } };
+    }
     const known = ['createFolder', 'addLink', 'move', 'rename', 'delete', 'uploadedItem', 'retry'];
     if (!known.includes(action)) throw bad('Aksi tidak dikenal: ' + action);
     if (!sessionUser(req.headers.cookie)) throw new HttpError(401, 'Silakan masuk sebagai admin');

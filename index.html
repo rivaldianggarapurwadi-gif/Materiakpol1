@@ -481,7 +481,7 @@
 @media(max-width:700px) { .video-grid { grid-template-columns:1fr; } }
 
 </style>
-<link rel="stylesheet" href="assets/theme.css?v=admin-1">
+<link rel="stylesheet" href="assets/theme.css?v=stats-1">
 </head>
 <body>
 <a class="skip-link" href="#library">Langsung ke materi</a>
@@ -504,6 +504,7 @@
     <a class="nav-link" data-page="videos" href="?page=courses">Kursus</a>
     <a class="nav-link admin-only" data-page="upload" href="?page=upload">Upload</a>
     <a class="nav-link admin-only server-only" data-page="admin" href="?page=admin">🔒 Admin</a>
+    <a class="nav-link admin-only server-only" data-page="stats" href="?page=stats">📊 Statistik</a>
     <button class="btn small server-only login-only" onclick="showLoginModal()" title="Masuk admin" aria-label="Masuk admin">
       <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
       <span class="lbl">Masuk admin</span>
@@ -698,6 +699,7 @@
   </div>
 
   <div class="video-grid" id="videoGrid" style="display:none"><div class="empty state-card course-empty"><img class="k-sticker k-run" src="assets/kentung/run-s.webp" alt="" width="422" height="510" style="--k:132px" loading="lazy"><h3>Memuat kursus…</h3></div></div>
+  <div id="statsView" hidden aria-live="polite"></div>
 </main>
 
 <footer class="site-footer">
@@ -728,6 +730,10 @@
   <a class="tab-link admin-only server-only" data-page="admin" href="?page=admin">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/><circle cx="12" cy="16" r="1.4" fill="currentColor"/></svg>
     <span>Admin</span>
+  </a>
+  <a class="tab-link admin-only server-only" data-page="stats" href="?page=stats">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M5 20V12"/><path d="M12 20V5"/><path d="M19 20v-9"/></svg>
+    <span>Statistik</span>
   </a>
   <button class="tab-link server-only login-only" type="button" onclick="showLoginModal()">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
@@ -1047,7 +1053,7 @@ let viewerCurrentId = null;
 let viewerReturnFocus = null;
 let viewerPreviousOverflow = '';
 const pageName = new URLSearchParams(location.search).get('page');
-let currentView = pageName === 'courses' ? 'videos' : pageName === 'upload' ? 'upload' : pageName === 'admin' && SERVER ? 'admin' : 'files';
+let currentView = pageName === 'courses' ? 'videos' : pageName === 'upload' ? 'upload' : pageName === 'admin' && SERVER ? 'admin' : pageName === 'stats' && SERVER ? 'stats' : 'files';
 // Materi Admin (?page=admin): ruang file khusus admin, terpisah dari materi umum; file-nya hanya bisa dibuka dari halaman ini
 const ADMIN_SPACE = currentView === 'admin';
 const isManageView = () => currentView === 'upload' || currentView === 'admin';
@@ -1319,6 +1325,56 @@ async function dbSelect() {
   return sortItems(d.items);
 }
 
+// ——— Statistik pengunjung ———
+// Tiap perangkat punya kode acak (bukan nama/akun) supaya satu orang dihitung sekali. Server tidak menghitung admin.
+const VISITOR = (() => {
+  try {
+    let v = localStorage.getItem('akpol_vid');
+    if (!v) { v = (crypto.randomUUID ? crypto.randomUUID() : uid() + uid()).replace(/-/g, ''); localStorage.setItem('akpol_vid', v); }
+    return v;
+  } catch (e) { return 'tmp' + uid(); }
+})();
+const DEVICE = (() => {
+  const ua = navigator.userAgent;
+  if (/iPad|Tablet/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) || (/Android/i.test(ua) && !/Mobile/i.test(ua))) return 'tablet';
+  return /Mobi|iPhone|Android/i.test(ua) ? 'hp' : 'laptop';
+})();
+function track(kind, item) {
+  if (!SERVER) return;
+  fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+    body: JSON.stringify({ action: 'track', kind, item, visitor: VISITOR, device: DEVICE }) }).catch(() => {});
+}
+// Dashboard statistik (?page=stats)
+let statsBooted = false, statsTimer = null;
+async function loadStatsPage() {
+  const el = document.getElementById('statsView');
+  document.body.classList.remove('is-loading');
+  clearTimeout(statsTimer);
+  if (!el.dataset.ready) el.innerHTML = stateCard('run', 'Menghitung statistik…', '', '', 'is-busy');
+  try {
+    const me = await apiPost('me', {});
+    setAdmin(!!me.admin, me.user);
+    statsBooted = true;
+    if (!me.admin) {
+      el.dataset.ready = '';
+      el.innerHTML = stateCard('think', 'Khusus admin', 'Masuk sebagai admin untuk melihat statistik web.', '<button class="btn primary" onclick="showLoginModal()">Masuk admin</button>');
+      return;
+    }
+    const [{ stats }, { renderStatsDashboard }] = await Promise.all([
+      apiPost('stats', {}),
+      import(new URL('assets/stats.mjs?v=1', location.href).href),
+    ]);
+    renderStatsDashboard(el, stats, { esc, fmtSize });
+    el.dataset.ready = '1';
+  } catch (e) {
+    statsBooted = true;
+    if (!el.dataset.ready) el.innerHTML = stateCard('cry', 'Gagal memuat statistik', esc(e.message), '<button class="btn primary" onclick="loadStatsPage()">Coba lagi</button>');
+  }
+  // perbarui tiap menit selama halaman dilihat
+  const again = () => { statsTimer = setTimeout(() => (document.hidden ? again() : loadStatsPage()), 60000); };
+  again();
+}
+
 // ——— Admin (server sendiri): hanya admin yang boleh upload / pindah / hapus ———
 let isAdmin = !SERVER; // mode Google Drive: semua orang boleh (seperti sebelumnya)
 function canEdit() { return isAdmin; }
@@ -1327,6 +1383,7 @@ function setAdmin(on, user) {
   isAdmin = on;
   document.body.classList.toggle('is-admin', on);
   if (SERVER) document.getElementById('adminName').textContent = on ? 'Keluar (' + (user || 'admin') + ')' : 'Keluar';
+  if (changed && currentView === 'stats') { if (statsBooted) loadStatsPage(); return; }
   if (changed && ADMIN_SPACE) { if (!on) allItems = []; else if (loaded) { loadAndRender(); return; } }
   if (changed && loaded) { renderBreadcrumb(); renderStats(); renderFiles(); }
   if (changed && on) checkHealth();
@@ -1426,6 +1483,7 @@ function showStatus(html) {
 }
 
 async function loadAndRender() {
+  if (currentView === 'stats') return loadStatsPage();
   if (!apiReady()) {
     showStatus(stateCard('laptop', 'Server belum diatur', 'Isi <code>DRIVE_API_URL</code> di index.html dengan URL Web App Google Apps Script (lihat SETUP.md).'));
     return;
@@ -1609,6 +1667,17 @@ function configurePage() {
   document.querySelectorAll('nav [data-page]').forEach(link => {
     if (link.dataset.page === currentView) link.setAttribute('aria-current', 'page');
   });
+  if (currentView === 'stats') { // dashboard statistik (khusus admin)
+    document.getElementById('listView').hidden = true;
+    document.getElementById('statsView').hidden = false;
+    document.getElementById('pageHead').hidden = false;
+    document.getElementById('pageEyebrow').textContent = 'KHUSUS ADMIN';
+    document.getElementById('pageTitle').textContent = 'Statistik web';
+    document.getElementById('pageSub').textContent = 'Berapa taruna yang membuka web, materi dan video apa yang paling sering dibuka, lewat WiFi kampus atau internet, dan jam berapa paling ramai.';
+    document.getElementById('pageKentung').innerHTML = kentung('laptop', 150, 'k-bob');
+    document.title = 'Statistik — Materi AKPOL';
+    return;
+  }
   if (isVideo || isUpload) {
     // Mode Google Drive tidak punya admin: semua orang boleh menambah materi
     document.getElementById('pageEyebrow').textContent = isVideo ? 'KURSUS VIDEO' : ADMIN_SPACE ? '🔒 MATERI ADMIN' : SERVER ? 'KHUSUS ADMIN' : 'BERBAGI MATERI';
@@ -2420,6 +2489,7 @@ function openViewer(id) {
     viewerPreviousOverflow = document.body.style.overflow;
   }
   viewerCurrentId = id;
+  track('open', id);
 
   const url = previewUrl(item);
   const ft = getFileType(item);
@@ -3233,6 +3303,7 @@ const P = {
 function openWatch(id, push = true) {
   const item = allItems.find(i => i.id === id);
   if (!item) return;
+  track('play', id);
   savePos();
   teardownPlayer();
   W.item = item;
@@ -3977,6 +4048,12 @@ if (SERVER) {
 }
 document.querySelectorAll('.compress-chk').forEach(c => c.checked = compressOn());
 loadAndRender();
+if (SERVER && currentView !== 'stats') {
+  track('page');
+  // "sedang membuka web": kabar singkat tiap 2 menit selama halaman dilihat
+  setInterval(() => { if (!document.hidden) track('ping'); }, 120000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) track('ping'); });
+}
 </script>
 </body>
 </html>
