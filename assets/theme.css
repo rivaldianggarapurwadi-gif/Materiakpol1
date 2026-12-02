@@ -1300,3 +1300,14 @@ body[data-page="stats"] #toolbar { display: none; }
   .st-card { padding: 16px; border-radius: 18px; }
   .st-plot { height: 160px; }
 }
+
+/* Header admin di tablet: menu admin (Upload, Admin, Statistik) tidak boleh menabrak logo */
+.nav-link { white-space: nowrap; }
+.logo { flex-shrink: 0; }
+@media (min-width: 721px) and (max-width: 1250px) {
+  body.is-admin .nav-link { padding: 8px 10px; font-size: 13.5px; }
+  body.is-admin #logoutBtn .lbl { display: none; }
+}
+@media (min-width: 721px) and (max-width: 1040px) {
+  body.is-admin header .logo > span { display: none; }
+}
