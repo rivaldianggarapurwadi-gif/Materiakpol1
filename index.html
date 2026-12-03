@@ -481,7 +481,7 @@
 @media(max-width:700px) { .video-grid { grid-template-columns:1fr; } }
 
 </style>
-<link rel="stylesheet" href="assets/theme.css?v=admin-1">
+<link rel="stylesheet" href="assets/theme.css?v=reader-1">
 </head>
 <body>
 <a class="skip-link" href="#library">Langsung ke materi</a>
@@ -1769,6 +1769,7 @@ function rowHtml(item, { manage = false, showPath = false } = {}) {
     if (isVid && item.duration) meta.push(fmtTime(item.duration));
     if (item.size) meta.push(fmtSize(item.size));
     meta.push(fmtAgo(item.created_at));
+    if (/^(pdf|office)$/.test(getFileType(item))) { const pr = pdfProgress(item.id); if (pr) meta.push(pr >= 95 ? '✅ selesai dibaca' : `📖 ${pr}% dibaca`); }
   }
   const icon = isVid
     ? `<span class="file-icon vid thumb"><img src="${videoThumb(item,160)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.remove('thumb');this.parentNode.textContent='${isYoutube(item) ? '▶' : 'VID'}'"></span>`
@@ -2645,16 +2646,20 @@ function quizInside(itemId, folderId) {
 }
 // Soal AI yang boleh dipakai di folder ini: file memang di dalam folder, dan menurut AI isinya cocok dengan mapelnya
 function quizSetAi(files) {
-  QUIZ.ai = (files || []).filter(f => QUIZ.folder && quizInside(f.id, QUIZ.folder.id));
+  QUIZ.ai = (files || []).filter(f => QUIZ.folder && quizInside(f.id, QUIZ.folder.id) && (!QUIZ.onlyFile || f.id === QUIZ.onlyFile));
 }
 const quizAiUsable = () => QUIZ.ai.filter(f => f.subjectOk !== false);
 const quizAiCount = () => quizAiUsable().reduce((n, f) => n + f.questions.length, 0);
-const quizAiMissing = () => QUIZ.folder ? quizSources(QUIZ.folder.id).filter(f => !QUIZ.ai.some(a => a.id === f.id)) : [];
-async function startQuiz() {
-  const cur = currentPath.length ? currentPath[currentPath.length - 1] : null;
+// file yang dipakai kuis: semua file di folder, atau satu file saja (latihan dari pembaca PDF)
+const quizFiles = () => quizSources(QUIZ.folder.id).filter(f => !QUIZ.onlyFile || f.id === QUIZ.onlyFile);
+const quizAiMissing = () => QUIZ.folder ? quizFiles().filter(f => !QUIZ.ai.some(a => a.id === f.id)) : [];
+// opts.fileId: kuis hanya dari satu file (tombol "Latihan" di pembaca PDF)
+async function startQuiz(opts = {}) {
+  const cur = opts.folder || (currentPath.length ? currentPath[currentPath.length - 1] : null);
   if (!cur || QUIZ.busy) return;
   QUIZ.folder = cur; QUIZ.docs = null; QUIZ.busy = true;
-  document.getElementById('quizTitle').textContent = cur.name;
+  QUIZ.onlyFile = opts.fileId || null;
+  document.getElementById('quizTitle').textContent = opts.title || cur.name;
   const ov = document.getElementById('quizOverlay');
   ov.hidden = false;
   document.body.style.overflow = 'hidden';
@@ -2674,7 +2679,7 @@ async function startQuiz() {
 }
 // Baca teks file yang belum punya soal AI (untuk soal otomatis tanpa AI)
 async function quizReadDocs(ov) {
-  const files = quizSources(QUIZ.folder.id).filter(f => !QUIZ.ai.some(a => a.id === f.id && (a.questions.length || a.subjectOk === false)));
+  const files = quizFiles().filter(f => !QUIZ.ai.some(a => a.id === f.id && (a.questions.length || a.subjectOk === false)));
   const docs = [];
   QUIZ.failed = [];
   for (let k = 0; k < files.length; k++) {
@@ -2713,7 +2718,7 @@ async function quizMakeAi(mode = 'missing') {
   if (QUIZ.busy || !QUIZ.folder) return;
   const ov = document.getElementById('quizOverlay');
   const more = mode === 'more';
-  const files = more ? quizSources(QUIZ.folder.id).filter(f => !QUIZ.ai.some(a => a.id === f.id && (!a.questions.length || a.subjectOk === false))) : quizAiMissing();
+  const files = more ? quizFiles().filter(f => !QUIZ.ai.some(a => a.id === f.id && (!a.questions.length || a.subjectOk === false))) : quizAiMissing();
   const errors = [];
   let made = 0;
   QUIZ.busy = true;
@@ -2950,64 +2955,444 @@ function loadPdfJs() {
     return lib;
   }).catch(e => { pdfLibPromise = null; throw e; }));
 }
+// ——— Pembaca PDF untuk belajar (PDF dan pratinjau PPT/Word) ———
+// Lompat halaman, zoom, daftar halaman, cari kata, penanda, catatan per halaman, progres baca,
+// lanjut dari halaman terakhir, mode fokus, dan latihan soal dari file ini.
+// Penanda/catatan/progres disimpan di perangkat ini (localStorage) per file.
+const PDFR_KEY = id => 'akpol_pdf_' + id;
+function pdfState(id) {
+  const s = store(PDFR_KEY(id), {}) || {};
+  return { last: s.last || 1, seen: Array.isArray(s.seen) ? s.seen : [], pages: s.pages || 0, marks: Array.isArray(s.marks) ? s.marks : [], notes: s.notes && typeof s.notes === 'object' ? s.notes : {}, zoom: s.zoom || 1 };
+}
+function pdfSave() { if (PDFR) storeSet(PDFR_KEY(PDFR.item.id), { ...PDFR.st, t: Date.now() }); }
+// Persen halaman yang sudah dibaca (untuk daftar file); null bila belum pernah dibuka
+function pdfProgress(id) {
+  const s = store(PDFR_KEY(id), null);
+  if (!s || !s.pages || !Array.isArray(s.seen) || !s.seen.length) return null;
+  return Math.round(Math.min(1, s.seen.length / s.pages) * 100);
+}
+let PDFR = null;
+const PDFR_ICON = {
+  thumbs: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="3" width="7" height="8" rx="1.5"/><rect x="13" y="3" width="7" height="8" rx="1.5"/><rect x="4" y="13" width="7" height="8" rx="1.5"/><rect x="13" y="13" width="7" height="8" rx="1.5"/></svg>',
+  prev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 5 8 12 15 19"/></svg>',
+  next: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 5 16 12 9 19"/></svg>',
+  minus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="12" x2="18" y2="12"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="12" x2="18" y2="12"/><line x1="12" y1="6" x2="12" y2="18"/></svg>',
+  fit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="7 8 3 12 7 16"/><polyline points="17 8 21 12 17 16"/><line x1="3" y1="12" x2="21" y2="12"/></svg>',
+  search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><line x1="16" y1="16" x2="21" y2="21"/></svg>',
+  mark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>',
+  notes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h10l4 4v14H5z"/><line x1="8.5" y1="11" x2="15.5" y2="11"/><line x1="8.5" y1="15" x2="13.5" y2="15"/></svg>',
+  quiz: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.7"/><circle cx="12" cy="17.2" r=".6" fill="currentColor"/></svg>',
+  focus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 9 4 4 9 4"/><polyline points="15 4 20 4 20 9"/><polyline points="20 15 20 20 15 20"/><polyline points="9 20 4 20 4 15"/></svg>',
+};
+const pdfBtn = (icon, label, onclick, extra = '') => `<button type="button" class="pdfr-btn" onclick="${onclick}" title="${label}" aria-label="${label}" ${extra}>${PDFR_ICON[icon]}</button>`;
+const pdfSideBtn = (side, icon, label, text) => `<button type="button" class="pdfr-btn pdfr-tool" data-side="${side}" onclick="pdfSide('${side}')" title="${label}" aria-label="${label}" aria-pressed="false">${PDFR_ICON[icon]}<span>${text}</span></button>`;
+
 async function renderPdf(body, url, item) {
   const id = viewerCurrentId;
+  if (PDFR) PDFR.cleanup();
   try {
     const lib = await loadPdfJs();
     const task = lib.getDocument({ url, isEvalSupported: false });
     const doc = await task.promise;
     if (viewerCurrentId !== id) { task.destroy(); return; }
-    const wrap = document.createElement('div');
-    wrap.className = 'pdf-pages';
-    const num = document.createElement('div');
-    num.className = 'pdf-pagenum';
-    num.textContent = `1 / ${doc.numPages}`;
-    wrap.appendChild(num);
-    body.innerHTML = ''; body.style.alignItems = 'stretch';
-    body.appendChild(wrap);
     window._vPdf = task;
+    const N = doc.numPages;
+    const st = pdfState(item.id);
+    st.pages = N;
+    st.last = Math.min(Math.max(1, st.last), N);
+    const learn = SERVER && !ADMIN_SPACE && item.folder_id;
+    body.style.alignItems = 'stretch';
+    body.innerHTML = `<div class="pdfr" id="pdfr">
+      <div class="pdfr-bar" role="toolbar" aria-label="Alat baca">
+        <div class="pdfr-grp">
+          ${pdfSideBtn('thumbs', 'thumbs', 'Daftar halaman', 'Halaman')}
+          ${pdfBtn('prev', 'Halaman sebelumnya (←)', 'pdfGo(PDFR.cur - 1)')}
+          <label class="pdfr-pageno"><input id="pdfrPage" type="text" inputmode="numeric" value="${st.last}" aria-label="Nomor halaman, ketik lalu Enter" onkeydown="if(event.key==='Enter'){pdfGo(parseInt(this.value,10)||1);this.blur();}" onfocus="this.select()"><span>/ ${N}</span></label>
+          ${pdfBtn('next', 'Halaman berikutnya (→)', 'pdfGo(PDFR.cur + 1)')}
+        </div>
+        <div class="pdfr-grp pdfr-zoomgrp">
+          ${pdfBtn('minus', 'Perkecil (−)', 'pdfZoom(PDFR.zoom / 1.2)')}
+          <button type="button" class="pdfr-zoomlbl" id="pdfrZoom" onclick="pdfZoom(1)" title="Kembali ke 100%">100%</button>
+          ${pdfBtn('plus', 'Perbesar (+)', 'pdfZoom(PDFR.zoom * 1.2)')}
+          ${pdfBtn('fit', 'Pas selebar layar', 'pdfZoom(PDFR.fitZoom(), true)')}
+        </div>
+        <div class="pdfr-grp">
+          ${pdfSideBtn('search', 'search', 'Cari kata di materi (/)', 'Cari')}
+          <button type="button" class="pdfr-btn pdfr-tool" id="pdfrMarkBtn" onclick="pdfToggleMark()" title="Tandai halaman ini (B)" aria-label="Tandai halaman ini" aria-pressed="false">${PDFR_ICON.mark}<span>Tandai</span></button>
+          ${pdfSideBtn('notes', 'notes', 'Penanda & catatan', 'Catatan')}
+          ${learn ? `<button type="button" class="pdfr-btn pdfr-tool" onclick="startFileQuiz('${item.id}')" title="Latihan soal dari materi ini" aria-label="Latihan soal dari materi ini">${PDFR_ICON.quiz}<span>Latihan</span></button>` : ''}
+          ${pdfBtn('focus', 'Mode fokus (layar penuh)', 'pdfFocus()')}
+        </div>
+      </div>
+      <div class="pdfr-progress" title="Progres membaca"><i id="pdfrProg"></i><span id="pdfrProgLbl"></span></div>
+      <div class="pdfr-main">
+        <aside class="pdfr-side" id="pdfrSide" hidden></aside>
+        <div class="pdf-pages" id="pdfrPages" tabindex="-1"></div>
+      </div>
+    </div>`;
+    const pagesEl = document.getElementById('pdfrPages');
     const first = await doc.getPage(1);
     const vp1 = first.getViewport({ scale: 1 });
-    const pages = [];
-    for (let n = 1; n <= doc.numPages; n++) {
+    const R = PDFR = { doc, item, st, N, cur: st.last, zoom: st.zoom, side: null, texts: null, pages: [], pagesEl, gen: 0, ratio: vp1.width / vp1.height };
+    for (let n = 1; n <= N; n++) {
       const el = document.createElement('div');
       el.className = 'pdf-page';
       el.dataset.n = n;
       el.style.aspectRatio = `${vp1.width} / ${vp1.height}`;
-      wrap.appendChild(el);
-      pages.push(el);
+      el.innerHTML = `<span class="pdf-page-no">${n}</span><span class="pdf-page-mark" hidden>🔖</span>`;
+      pagesEl.appendChild(el);
+      R.pages.push(el);
     }
+    // lebar dasar = selebar area baca (maks. 980 px), dikali zoom
+    R.baseW = () => Math.max(200, Math.min(pagesEl.clientWidth - 24, 980));
+    R.fitZoom = () => Math.max(0.4, Math.min(4, (pagesEl.clientWidth - 24) / R.baseW()));
+    R.applyWidth = () => pagesEl.style.setProperty('--pw', Math.round(R.baseW() * R.zoom) + 'px');
+    R.applyWidth();
+    document.getElementById('pdfrZoom').textContent = Math.round(R.zoom * 100) + '%';
+
     const draw = async el => {
-      if (el.dataset.done) return;
-      el.dataset.done = '1';
-      const page = await doc.getPage(Number(el.dataset.n));
-      const vp0 = page.getViewport({ scale: 1 });
-      el.style.aspectRatio = `${vp0.width} / ${vp0.height}`;
-      const scale = el.clientWidth / vp0.width * Math.min(2, window.devicePixelRatio || 1);
-      const vp = page.getViewport({ scale });
-      const c = document.createElement('canvas');
-      c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
-      el.appendChild(c);
-      await page.render({ canvas: c, canvasContext: c.getContext('2d'), viewport: vp }).promise;
+      const gen = R.gen;
+      if (el.dataset.gen === String(gen) || el.dataset.busy) return;
+      el.dataset.busy = '1';
+      try {
+        const page = await doc.getPage(Number(el.dataset.n));
+        if (PDFR !== R) return;
+        const vp0 = page.getViewport({ scale: 1 });
+        el.style.aspectRatio = `${vp0.width} / ${vp0.height}`;
+        const scale = el.clientWidth / vp0.width * Math.min(2, window.devicePixelRatio || 1);
+        const vp = page.getViewport({ scale });
+        const c = document.createElement('canvas');
+        c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+        await page.render({ canvas: c, canvasContext: c.getContext('2d'), viewport: vp }).promise;
+        if (PDFR !== R) return;
+        el.querySelector('canvas')?.remove();     // ganti gambar lama sesudah yang baru siap (tidak berkedip)
+        el.prepend(c);
+        el.dataset.gen = String(gen);
+      } catch (e) { console.warn('Halaman PDF gagal digambar', e); }
+      finally { delete el.dataset.busy; if (R.gen !== gen && R.visible.has(el)) draw(el); }
     };
-    const io = new IntersectionObserver(entries => {
+    R.visible = new Set();
+    R.io = new IntersectionObserver(entries => {
       for (const e of entries) {
-        if (!e.isIntersecting) continue;
-        draw(e.target);
-        num.textContent = `${e.target.dataset.n} / ${doc.numPages}`;
+        if (e.isIntersecting) { R.visible.add(e.target); draw(e.target); } else R.visible.delete(e.target);
       }
-    }, { root: wrap, rootMargin: '600px 0px' });
-    pages.forEach(el => io.observe(el));
-    window._vPdfObs = io;
+    }, { root: pagesEl, rootMargin: '800px 0px' });
+    R.pages.forEach(el => R.io.observe(el));
+    R.redraw = () => { R.gen++; R.visible.forEach(draw); };
+
+    // halaman yang sedang dibaca = yang menempati sepertiga atas layar
+    let seenTimer = null;
+    const track = () => {
+      const y = pagesEl.scrollTop + pagesEl.clientHeight / 3;
+      let lo = 0, hi = R.pages.length - 1;
+      while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (R.pages[mid].offsetTop <= y) lo = mid; else hi = mid - 1; }
+      const n = lo + 1;
+      if (n !== R.cur) { R.cur = n; pdfUpdateUi(); }
+      clearTimeout(seenTimer);
+      // dihitung "sudah dibaca" bila halaman dibuka ± 1,5 detik
+      seenTimer = setTimeout(() => {
+        if (PDFR !== R) return;
+        if (!st.seen.includes(R.cur)) { st.seen.push(R.cur); pdfUpdateProgress(); }
+        st.last = R.cur; pdfSave();
+      }, 1500);
+    };
+    let raf = 0;
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; track(); }); };
+    pagesEl.addEventListener('scroll', onScroll, { passive: true });
+    let rz = null;
+    const onResize = () => { clearTimeout(rz); rz = setTimeout(() => R.relayout(), 200); };
+    // tata ulang lebar halaman (ukuran jendela / panel samping berubah); mode "pas selebar layar" tetap pas
+    R.relayout = () => {
+      if (PDFR !== R) return;
+      const n = R.cur;
+      if (R.fitMode) { R.zoom = R.fitZoom(); document.getElementById('pdfrZoom').textContent = Math.round(R.zoom * 100) + '%'; }
+      R.applyWidth(); R.redraw(); pdfGo(n, false);
+    };
+    window.addEventListener('resize', onResize);
+    const onKey = e => {
+      if (PDFR !== R || !document.getElementById('viewerOverlay').classList.contains('open')) return;
+      if (e.target.closest('input, textarea') || e.metaKey || e.altKey) {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); pdfSide('search', true); }
+        return;
+      }
+      const k = e.key;
+      if (e.ctrlKey && k.toLowerCase() === 'f') { e.preventDefault(); pdfSide('search', true); return; }
+      if (e.ctrlKey) return;
+      if (k === 'ArrowRight' || k === 'PageDown' || k === 'j') { e.preventDefault(); pdfGo(R.cur + 1); }
+      else if (k === 'ArrowLeft' || k === 'PageUp' || k === 'k') { e.preventDefault(); pdfGo(R.cur - 1); }
+      else if (k === 'Home') { e.preventDefault(); pdfGo(1); }
+      else if (k === 'End') { e.preventDefault(); pdfGo(R.N); }
+      else if (k === '+' || k === '=') { e.preventDefault(); pdfZoom(R.zoom * 1.2); }
+      else if (k === '-') { e.preventDefault(); pdfZoom(R.zoom / 1.2); }
+      else if (k === '/') { e.preventDefault(); pdfSide('search', true); }
+      else if (k === 'b' || k === 'B') { e.preventDefault(); pdfToggleMark(); }
+      else if (k === 'n' || k === 'N') { e.preventDefault(); pdfSide('notes', true); }
+    };
+    document.addEventListener('keydown', onKey);
+    R.cleanup = () => {
+      clearTimeout(seenTimer); clearTimeout(rz); clearTimeout(R.noteTimer);
+      pdfFlushNote();
+      R.io.disconnect(); R.thumbIo?.disconnect();
+      pagesEl.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onResize);
+      document.removeEventListener('keydown', onKey);
+      document.getElementById('viewerOverlay')?.classList.remove('pdfr-focus');
+      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+      if (PDFR === R) PDFR = null;
+    };
+
+    pdfUpdateUi();
+    pdfUpdateProgress();
+    // lanjut dari halaman terakhir yang dibaca di perangkat ini
+    if (st.last > 1) {
+      requestAnimationFrame(() => pdfGo(st.last, false));
+      toast(`Lanjut membaca dari halaman ${st.last}`, 'info');
+    }
   } catch (e) {
     console.warn('pdf.js gagal, memakai penampil bawaan browser:', e);
     if (viewerCurrentId === id) body.innerHTML = `<iframe class="pdf-frame" src="${esc(url)}"></iframe>`;
   }
 }
 
+function pdfGo(n, smooth = true) {
+  const R = PDFR;
+  if (!R) return;
+  n = Math.max(1, Math.min(R.N, Math.round(n) || 1));
+  const el = R.pages[n - 1];
+  R.pagesEl.scrollTo({ top: el.offsetTop - 8, behavior: smooth && Math.abs(n - R.cur) <= 2 ? 'smooth' : 'instant' });
+  R.cur = n;
+  pdfUpdateUi();
+}
+function pdfZoom(z, fit = false) {
+  const R = PDFR;
+  if (!R) return;
+  const n = R.cur;
+  R.fitMode = fit;
+  R.zoom = Math.max(0.4, Math.min(4, Math.round(z * 100) / 100));
+  R.st.zoom = R.zoom; pdfSave();
+  document.getElementById('pdfrZoom').textContent = Math.round(R.zoom * 100) + '%';
+  R.applyWidth();
+  R.redraw();
+  pdfGo(n, false);
+}
+function pdfUpdateUi() {
+  const R = PDFR;
+  if (!R) return;
+  const inp = document.getElementById('pdfrPage');
+  if (inp && document.activeElement !== inp) inp.value = R.cur;
+  const marked = R.st.marks.includes(R.cur);
+  const mb = document.getElementById('pdfrMarkBtn');
+  if (mb) { mb.setAttribute('aria-pressed', String(marked)); mb.classList.toggle('on', marked); }
+  R.pages.forEach(el => { el.querySelector('.pdf-page-mark').hidden = !R.st.marks.includes(Number(el.dataset.n)); });
+  const side = document.getElementById('pdfrSide');
+  side?.querySelectorAll('[data-page]').forEach(b => b.classList.toggle('cur', Number(b.dataset.page) === R.cur));
+  if (R.side === 'notes') pdfNotesSyncPage();
+}
+function pdfUpdateProgress() {
+  const R = PDFR;
+  if (!R) return;
+  const pct = Math.round(Math.min(1, R.st.seen.length / R.N) * 100);
+  document.getElementById('pdfrProg').style.width = pct + '%';
+  document.getElementById('pdfrProgLbl').textContent = pct >= 95 ? '✅ Selesai dibaca' : `${pct}% dibaca · ${R.st.seen.length}/${R.N} halaman`;
+}
+function pdfToggleMark() {
+  const R = PDFR;
+  if (!R) return;
+  const i = R.st.marks.indexOf(R.cur);
+  if (i >= 0) R.st.marks.splice(i, 1); else { R.st.marks.push(R.cur); R.st.marks.sort((a, b) => a - b); }
+  pdfSave();
+  toast(i >= 0 ? `Penanda halaman ${R.cur} dihapus` : `Halaman ${R.cur} ditandai 🔖`, 'success');
+  pdfUpdateUi();
+  if (R.side === 'notes') pdfRenderSide();
+}
+function pdfFocus() {
+  const ov = document.getElementById('viewerOverlay');
+  if (document.fullscreenElement) { document.exitFullscreen?.(); ov.classList.remove('pdfr-focus'); return; }
+  if (ov.classList.contains('pdfr-focus')) { ov.classList.remove('pdfr-focus'); return; }
+  ov.classList.add('pdfr-focus');
+  ov.requestFullscreen?.().catch(() => {}); // iPhone tidak mendukung layar penuh: cukup sembunyikan kepala penampil
+  const R = PDFR;
+  if (R) setTimeout(() => R.relayout(), 300);
+}
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement) document.getElementById('viewerOverlay')?.classList.remove('pdfr-focus');
+});
+
+// ——— Panel samping: daftar halaman / cari / penanda & catatan ———
+function pdfSide(which, force = false) {
+  const R = PDFR;
+  if (!R) return;
+  pdfFlushNote();
+  R.side = R.side === which && !force ? null : which;
+  document.querySelectorAll('#pdfr [data-side]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.side === R.side)));
+  const side = document.getElementById('pdfrSide');
+  side.hidden = !R.side;
+  R.thumbIo?.disconnect(); R.thumbIo = null;
+  if (R.side) pdfRenderSide();
+  else R.pagesEl.focus({ preventScroll: true });
+  R.relayout();
+}
+function pdfRenderSide() {
+  const R = PDFR, side = document.getElementById('pdfrSide');
+  if (!R || !side || !R.side) return;
+  const head = title => `<div class="pdfr-side-head"><b>${title}</b><button type="button" class="pdfr-btn" onclick="pdfSide(null)" aria-label="Tutup panel">✕</button></div>`;
+  if (R.side === 'thumbs') {
+    side.innerHTML = head('Halaman') + `<div class="pdfr-thumbs">${R.pages.map((_, i) => `<button type="button" class="pdfr-thumb${i + 1 === R.cur ? ' cur' : ''}" data-page="${i + 1}" onclick="pdfGo(${i + 1})" aria-label="Halaman ${i + 1}"><span class="pdfr-thumb-img" style="aspect-ratio:${R.ratio}"></span><span>${i + 1}${R.st.marks.includes(i + 1) ? ' 🔖' : ''}${R.st.notes[i + 1] ? ' 📝' : ''}${R.st.seen.includes(i + 1) ? '' : ' •'}</span></button>`).join('')}</div>
+      <p class="pdfr-hint">• = belum dibaca</p>`;
+    R.thumbIo = new IntersectionObserver(entries => {
+      for (const e of entries) if (e.isIntersecting) { R.thumbIo.unobserve(e.target); pdfThumb(e.target); }
+    }, { root: side, rootMargin: '300px 0px' });
+    side.querySelectorAll('.pdfr-thumb').forEach(b => R.thumbIo.observe(b));
+    side.querySelector('.pdfr-thumb.cur')?.scrollIntoView({ block: 'center' });
+  } else if (R.side === 'search') {
+    side.innerHTML = head('Cari di materi') + `<input type="search" class="pdfr-search" id="pdfrSearch" placeholder="Ketik kata, mis. TKP" autocomplete="off" oninput="pdfSearchSoon(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();pdfSearchNext();}"><div class="pdfr-results" id="pdfrResults"><p class="pdfr-hint">Ketik minimal 2 huruf. Tekan Enter untuk lompat ke hasil berikutnya.</p></div>`;
+    const inp = document.getElementById('pdfrSearch');
+    if (R.lastQuery) { inp.value = R.lastQuery; pdfSearch(R.lastQuery); }
+    setTimeout(() => inp.focus(), 30);
+  } else if (R.side === 'notes') {
+    const notes = Object.keys(R.st.notes).map(Number).filter(n => R.st.notes[n]).sort((a, b) => a - b);
+    side.innerHTML = head('Penanda & catatan') + `
+      <label class="pdfr-note-lbl" for="pdfrNote">Catatan halaman <b id="pdfrNotePage">${R.cur}</b></label>
+      <textarea id="pdfrNote" class="pdfr-note" rows="5" placeholder="Tulis ringkasan / poin penting halaman ini… (tersimpan otomatis di perangkat ini)" oninput="pdfNoteInput()">${esc(R.st.notes[R.cur] || '')}</textarea>
+      <h5>🔖 Halaman ditandai (${R.st.marks.length})</h5>
+      ${R.st.marks.length ? `<div class="pdfr-chips">${R.st.marks.map(n => `<button type="button" class="pdfr-chip" data-page="${n}" onclick="pdfGo(${n})">hal. ${n}</button>`).join('')}</div>` : '<p class="pdfr-hint">Tekan <b>Tandai</b> (atau tombol B) untuk menandai halaman penting.</p>'}
+      <h5>📝 Semua catatan (<span id="pdfrNoteCount">${notes.length}</span>)</h5>
+      ${notes.length ? `<div class="pdfr-notelist">${notes.map(n => `<button type="button" class="pdfr-noteitem" data-page="${n}" onclick="pdfGo(${n})"><b>hal. ${n}</b> ${esc(R.st.notes[n].slice(0, 140))}${R.st.notes[n].length > 140 ? '…' : ''}</button>`).join('')}</div>
+        <button type="button" class="btn small" onclick="pdfExportNotes()">⬇ Unduh catatan (.txt)</button>` : '<p class="pdfr-hint">Belum ada catatan.</p>'}`;
+    R.notePage = R.cur;
+  }
+  pdfUpdateUi();
+}
+async function pdfThumb(btn) {
+  const R = PDFR;
+  if (!R) return;
+  try {
+    const page = await R.doc.getPage(Number(btn.dataset.page));
+    const vp0 = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: 220 / vp0.width });
+    const c = document.createElement('canvas');
+    c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+    await page.render({ canvas: c, canvasContext: c.getContext('2d'), viewport: vp }).promise;
+    btn.querySelector('.pdfr-thumb-img')?.replaceChildren(c);
+  } catch (e) { /* gambar kecil tidak wajib */ }
+}
+
+// Catatan: tersimpan otomatis per halaman
+function pdfNoteInput() {
+  const R = PDFR;
+  if (!R) return;
+  clearTimeout(R.noteTimer);
+  R.noteTimer = setTimeout(pdfFlushNote, 400);
+}
+function pdfFlushNote() {
+  const R = PDFR, ta = document.getElementById('pdfrNote');
+  if (!R || !ta || R.notePage == null) return;
+  const v = ta.value.trim();
+  if (v) R.st.notes[R.notePage] = ta.value; else delete R.st.notes[R.notePage];
+  pdfSave();
+  const cnt = document.getElementById('pdfrNoteCount');
+  if (cnt) cnt.textContent = Object.keys(R.st.notes).length;
+}
+function pdfNotesSyncPage() {
+  const R = PDFR, ta = document.getElementById('pdfrNote');
+  if (!R || !ta || R.notePage === R.cur) return;
+  pdfFlushNote();
+  R.notePage = R.cur;
+  ta.value = R.st.notes[R.cur] || '';
+  document.getElementById('pdfrNotePage').textContent = R.cur;
+}
+function pdfExportNotes() {
+  const R = PDFR;
+  if (!R) return;
+  pdfFlushNote();
+  const ns = Object.keys(R.st.notes).map(Number).sort((a, b) => a - b);
+  const text = [`Catatan: ${R.item.name}`, `Disimpan: ${new Date().toLocaleString('id-ID')}`, '',
+    ...(R.st.marks.length ? ['Halaman ditandai: ' + R.st.marks.join(', '), ''] : []),
+    ...ns.flatMap(n => [`— Halaman ${n} —`, R.st.notes[n].trim(), ''])].join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+  a.download = 'Catatan - ' + R.item.name.replace(/\.[^.]+$/, '') + '.txt';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// Cari kata: teks semua halaman dibaca sekali, lalu hasil ditampilkan dengan potongan kalimatnya
+let pdfSearchTimer = null;
+function pdfSearchSoon(q) { clearTimeout(pdfSearchTimer); pdfSearchTimer = setTimeout(() => pdfSearch(q), 250); }
+async function pdfLoadTexts(onProgress) {
+  const R = PDFR;
+  if (R.texts) return R.texts;
+  if (!R.textsPromise) R.textsPromise = (async () => {
+    const out = [];
+    for (let n = 1; n <= R.N; n++) {
+      if (PDFR !== R) return out;
+      try { out.push(await pdfPageText(await R.doc.getPage(n))); } catch { out.push(''); }
+      onProgress?.(n);
+    }
+    R.texts = out;
+    return out;
+  })();
+  return R.textsPromise;
+}
+async function pdfSearch(q) {
+  const R = PDFR, box = document.getElementById('pdfrResults');
+  if (!R || !box) return;
+  q = q.trim();
+  R.lastQuery = q; R.hits = []; R.hitIdx = -1;
+  if (q.length < 2) { box.innerHTML = '<p class="pdfr-hint">Ketik minimal 2 huruf. Tekan Enter untuk lompat ke hasil berikutnya.</p>'; return; }
+  if (!R.texts) box.innerHTML = '<p class="pdfr-hint" id="pdfrReading">Membaca teks materi…</p>';
+  const texts = await pdfLoadTexts(n => { const el = document.getElementById('pdfrReading'); if (el) el.textContent = `Membaca teks materi… ${n}/${R.N}`; });
+  if (PDFR !== R || R.lastQuery !== q || !document.getElementById('pdfrResults')) return;
+  if (!texts.join('').trim()) { box.innerHTML = '<p class="pdfr-hint">Materi ini berupa gambar/scan, jadi teksnya tidak bisa dicari.</p>'; return; }
+  const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const nq = norm(q);
+  const hits = [];
+  texts.forEach((t, i) => {
+    const flat = t.replace(/\s+/g, ' ');
+    const nt = norm(flat);
+    let from = 0, k, perPage = 0;
+    while ((k = nt.indexOf(nq, from)) >= 0 && perPage < 20) {
+      hits.push({ page: i + 1, before: flat.slice(Math.max(0, k - 50), k), hit: flat.slice(k, k + q.length), after: flat.slice(k + q.length, k + q.length + 70) });
+      from = k + nq.length; perPage++;
+    }
+  });
+  R.hits = hits;
+  const pages = new Set(hits.map(h => h.page)).size;
+  box.innerHTML = hits.length
+    ? `<p class="pdfr-hint"><b>${hits.length}</b> hasil di <b>${pages}</b> halaman</p>` + hits.slice(0, 300).map((h, j) =>
+      `<button type="button" class="pdfr-hit" data-page="${h.page}" data-hit="${j}" onclick="pdfSearchJump(${j})"><b>hal. ${h.page}</b> …${esc(h.before)}<mark>${esc(h.hit)}</mark>${esc(h.after)}…</button>`).join('')
+    : `<p class="pdfr-hint">Tidak ada “${esc(q)}” di materi ini.</p>`;
+  pdfUpdateUi();
+}
+function pdfSearchJump(j) {
+  const R = PDFR;
+  if (!R || !R.hits[j]) return;
+  R.hitIdx = j;
+  document.querySelectorAll('.pdfr-hit').forEach(b => b.classList.toggle('sel', Number(b.dataset.hit) === j));
+  pdfGo(R.hits[j].page);
+}
+function pdfSearchNext() {
+  const R = PDFR;
+  if (!R || !R.hits || !R.hits.length) return;
+  pdfSearchJump((R.hitIdx + 1) % R.hits.length);
+  document.querySelector('.pdfr-hit.sel')?.scrollIntoView({ block: 'nearest' });
+}
+
+// Latihan soal dari satu file (dibuka dari pembaca PDF)
+function startFileQuiz(itemId) {
+  const it = allItems.find(i => i.id === itemId);
+  if (!it || !it.folder_id || QUIZ.busy) return;
+  const folder = allItems.find(f => f.id === it.folder_id);
+  closeViewer();
+  startQuiz({ folder: { id: folder.id, name: folder.name }, fileId: it.id, title: it.name });
+}
+
 function closeViewer() {
   const ov = document.getElementById('viewerOverlay');
   if (!ov.classList.contains('open')) return;
+  const hadPdf = !!PDFR;
+  if (PDFR) PDFR.cleanup(); // sebelum isi dikosongkan: catatan yang belum tersimpan ikut disimpan
   ov.classList.remove('open');
   document.body.style.overflow = viewerPreviousOverflow;
   const b = document.getElementById('viewerBody');
@@ -3015,6 +3400,11 @@ function closeViewer() {
   viewerCurrentId = null;
   window._vImg = null;
   if (window._vPdfObs) { window._vPdfObs.disconnect(); window._vPdfObs = null; }
+  if (hadPdf && loaded && currentView !== 'videos') { // progres baca di daftar ikut terbarui
+    const keep = viewerReturnFocus && viewerReturnFocus.closest('.file-item')?.dataset.id;
+    renderFiles();
+    if (keep) viewerReturnFocus = document.querySelector(`.file-item[data-id="${keep}"] .row-main`) || viewerReturnFocus;
+  }
   if (window._vPdf) { const t = window._vPdf; window._vPdf = null; try { t.destroy(); } catch (e) { /* sudah ditutup */ } }
   if (viewerReturnFocus && viewerReturnFocus.isConnected) viewerReturnFocus.focus({ preventScroll: true });
   viewerReturnFocus = null;
