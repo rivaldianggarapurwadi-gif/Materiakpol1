@@ -21,7 +21,8 @@ export const config = {
   serveStatic: env.SERVE_STATIC !== '0',
   maxUploadBytes: Number(env.MAX_UPLOAD_GB || 50) * 1024 ** 3,
   trashDays: Number(env.TRASH_DAYS || 30),
-  sessionDays: Number(env.SESSION_DAYS || 30),
+  // Login admin berlaku paling lama ... jam, dan hilang saat browser ditutup (perangkat bersama tidak tetap admin)
+  sessionHours: Number(env.SESSION_HOURS || 8),
   videoEncoder: env.VIDEO_ENCODER || 'auto', // auto | libx264 | h264_vaapi | h264_qsv | h264_nvenc
   vaapiDevice: env.VAAPI_DEVICE || '/dev/dri/renderD128',
   x264Preset: env.X264_PRESET || 'veryfast',

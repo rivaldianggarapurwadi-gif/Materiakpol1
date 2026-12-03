@@ -255,7 +255,7 @@ export function createApp() {
       const s = login(b.username, b.password);
       if (!s) { loginFailed(ip); throw new HttpError(401, 'Nama atau kata sandi salah'); }
       loginSucceeded(ip);
-      res.cookie(COOKIE, s.token, { httpOnly: true, sameSite: 'lax', secure: req.secure, path: '/', expires: new Date(s.expires) });
+      res.cookie(COOKIE, s.token, { httpOnly: true, sameSite: 'lax', secure: req.secure, path: '/' }); // cookie sesi: hilang saat browser ditutup; server juga membatasi umurnya
       return { user: s.username };
     }
     if (action === 'logout') {

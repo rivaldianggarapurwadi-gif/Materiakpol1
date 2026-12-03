@@ -40,6 +40,8 @@ export const admins = {
 };
 
 const tokenHash = t => crypto.createHash('sha256').update(t).digest('hex');
+// Login lama (dulu berlaku 30 hari) dipendekkan ke batas yang berlaku sekarang
+{ const cap = Date.now() + config.sessionHours * 3600000; db.prepare('UPDATE sessions SET expires_at = ? WHERE expires_at > ?').run(cap, cap); }
 
 export function login(username, password) {
   const row = db.prepare('SELECT * FROM admins WHERE username = ?').get(String(username || ''));
@@ -47,7 +49,7 @@ export function login(username, password) {
   const ok = checkPassword(password, row ? row.hash : 'scrypt$AAAAAAAAAAAAAAAAAAAAAA==$' + 'A'.repeat(86) + '==');
   if (!row || !ok) return null;
   const token = crypto.randomBytes(32).toString('base64url');
-  const expires = Date.now() + config.sessionDays * 86400000;
+  const expires = Date.now() + config.sessionHours * 3600000;
   db.prepare('INSERT INTO sessions (token_hash, username, expires_at) VALUES (?, ?, ?)').run(tokenHash(token), row.username, expires);
   db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
   return { token, username: row.username, expires };
