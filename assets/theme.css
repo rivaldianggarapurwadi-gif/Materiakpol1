@@ -1365,3 +1365,36 @@ body[data-page="stats"] #toolbar { display: none; }
 @media (min-width: 721px) and (max-width: 1040px) {
   body.is-admin header .logo > span { display: none; }
 }
+
+/* ——— Minta bantuan (WhatsApp Tim IT MS 60) ——— */
+.help-fab { position: fixed; right: 20px; bottom: 20px; z-index: 150; display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px 10px 12px; border: 3px solid var(--outline); border-radius: 999px; background: var(--gold, #f5b82e); color: #2a1a12; box-shadow: 0 4px 0 var(--outline); font: 900 14.5px/1 Nunito, sans-serif; cursor: pointer; }
+.help-fab svg { width: 22px; height: 22px; }
+.help-fab:hover { transform: translateY(-1px); }
+.help-fab:active { transform: translateY(2px); box-shadow: 0 2px 0 var(--outline); }
+.help-fab[aria-expanded="true"] { background: var(--card); color: var(--ink); }
+.help-panel { position: fixed; right: 20px; bottom: 82px; z-index: 151; width: min(360px, calc(100vw - 24px)); max-height: calc(100vh - 120px); overflow-y: auto; padding: 14px; border: 3px solid var(--outline); border-radius: 20px; background: var(--card); color: var(--ink); box-shadow: 0 6px 0 var(--outline), 0 18px 40px rgba(0,0,0,.25); }
+.help-panel[hidden] { display: none; }
+.help-head { display: flex; align-items: center; gap: 10px; }
+.help-head .k-sticker { width: 52px; height: auto; flex: none; }
+.help-head > div { flex: 1; display: grid; }
+.help-head b { font: 900 17px/1.2 Nunito, sans-serif; }
+.help-head span { color: var(--ink-2); font: 700 12.5px/1.4 Nunito, sans-serif; }
+.help-x { align-self: flex-start; width: 32px; height: 32px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); font-size: 16px; cursor: pointer; }
+.help-text, .help-note { margin: 10px 0; font: 700 13.5px/1.5 Nunito, sans-serif; color: var(--ink-2); }
+.help-note { margin-bottom: 0; font-size: 12px; }
+.help-contacts { display: grid; gap: 8px; }
+.help-contact { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 2.5px solid var(--outline); border-radius: 14px; background: var(--bg, #fff8ea); color: inherit; text-decoration: none; }
+.help-contact:hover, .help-contact:focus-visible { background: var(--gold-soft); }
+.help-avatar { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border: 2.5px solid var(--outline); border-radius: 50%; background: var(--maroon, #7a1f2e); color: #fff; font: 900 13px Nunito, sans-serif; }
+.help-who { flex: 1; display: grid; min-width: 0; }
+.help-who b { font: 900 14.5px/1.3 Nunito, sans-serif; }
+.help-who small { color: var(--ink-2); font: 700 12px/1.4 Nunito, sans-serif; }
+.help-wa { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; border: 2px solid var(--outline); border-radius: 999px; background: #25d366; color: #06371c; font: 900 12.5px/1 Nunito, sans-serif; }
+.footer-help { margin-top: 6px; padding: 0; border: 0; background: none; color: inherit; font: 800 13px Nunito, sans-serif; text-decoration: underline; cursor: pointer; }
+@media (max-width: 720px) {
+  .help-fab { right: 12px; bottom: calc(84px + env(safe-area-inset-bottom)); padding: 9px; }
+  .help-fab span { display: none; }
+  .help-panel { right: 12px; left: 12px; width: auto; bottom: calc(140px + env(safe-area-inset-bottom)); max-height: calc(100vh - 220px); }
+}
+@media print { .help-fab, .help-panel { display: none !important; } }
+.help-who .nowrap { white-space: nowrap; }
