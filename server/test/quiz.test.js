@@ -136,3 +136,25 @@ test('essay: key points already written in the answer are detected', async () =>
   assert.deepEqual(essayHits('Petugas memberi pertolongan kepada korban lalu melakukan penangkapan terhadap pelaku.', points), [true, true, false]);
   assert.deepEqual(essayHits('', points), [false, false, false]);
 });
+
+test('official question banks (assets/soal/*.json) are complete and consistent', async () => {
+  const fs = await import('node:fs');
+  const dir = new URL('../../assets/soal/', import.meta.url);
+  for (const f of fs.readdirSync(dir).filter(n => n.endsWith('.json'))) {
+    const b = JSON.parse(fs.readFileSync(new URL(f, dir), 'utf8'));
+    assert.ok(b.mapel && b.source, f);
+    for (const q of b.mcq || []) {
+      assert.ok(q.question.length > 10 && q.options.length >= 4, f + ': ' + q.question);
+      assert.ok(Number.isInteger(q.answer) && q.answer >= 0 && q.answer < q.options.length, f + ': ' + q.question);
+    }
+    for (const set of b.match || []) for (const it of set.items) assert.ok(it.answer >= 0 && it.answer < set.options.length, f + ': ' + it.statement);
+    for (const e of b.essays || []) assert.ok(e.question.length > 20 && e.answer.length > 100 && e.points.length >= 2, f + ': ' + e.question.slice(0, 40));
+  }
+  const kb = JSON.parse(fs.readFileSync(new URL('karakter-kebhayangkaraan.json', dir), 'utf8'));
+  assert.equal(kb.mcq.length, 15);
+  assert.equal(kb.mcq.map(q => 'ABCDE'[q.answer]).join(''), 'DABBCDABEBABDEC'); // highlighted answers in the tentir
+  assert.equal(kb.match[0].items.length, 10);
+  assert.equal(kb.match[0].options.length, 15);
+  assert.equal(kb.match[0].items.map(i => 'ABCDEFGHIJKLMNO'[i.answer]).join(''), 'FMELHOIGDA');
+  assert.equal(kb.essays.length, 5);
+});

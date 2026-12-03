@@ -1455,3 +1455,4 @@ body[data-page="stats"] #toolbar { display: none; }
 .essay-summary li span { display: inline; }
 .essay-summary li b { float: right; margin-left: 10px; }
 @media (max-width: 480px) { .quiz-modes button { padding: 7px 11px; font-size: 12.5px; } }
+.essay-answer .essay-h { display: inline-block; margin-top: 4px; color: var(--maroon-text); }
