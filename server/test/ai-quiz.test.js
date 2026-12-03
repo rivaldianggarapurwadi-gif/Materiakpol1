@@ -192,6 +192,38 @@ test('Claude is told the subject; a misfiled file is flagged; admins can delete 
   assert.equal(await rm({ data: { id: 'pSalah', question: good.question }, headers: { Cookie: cookie } }), 404);
 });
 
+test('essay questions: stored separately, merged without duplicates, removable by admins', async () => {
+  const essay = { question: 'Jelaskan tindakan pertama di Tempat Kejadian Perkara (TKP)!', answer: 'Tindakan pertama di TKP meliputi pertolongan korban, penangkapan pelaku, serta penutupan dan pengamanan TKP.', points: ['Pertolongan korban', 'Penangkapan pelaku', 'Pengamanan TKP'], page: 2 };
+  const essayReply = list => ({ id: 'msg_e', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', stop_reason: 'end_turn', stop_sequence: null,
+    content: [{ type: 'text', text: JSON.stringify({ essays: list }) }], usage: { input_tokens: 900, output_tokens: 300 } });
+  const before = (await folder()).files.find(f => f.id === 'pTkp');
+  reply = essayReply([essay, { ...essay }, { question: 'Rusak', answer: '', points: [], page: 1 }]);
+  const n = seen.length;
+  const r = await post({ id: 'pTkp', pages, kind: 'essay' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.added, 1);
+  assert.match(seen[n].body.system, /ESSAY/);
+  const f = (await folder()).files.find(x => x.id === 'pTkp');
+  assert.equal(f.essays.length, 1);
+  assert.deepEqual(f.essays[0].points, essay.points);
+  assert.equal(f.questions.length, before.questions.length);      // multiple-choice bank untouched
+  // asking again: Claude is told what exists; a repeat is not stored twice
+  reply = essayReply([essay]);
+  const again = await post({ id: 'pTkp', pages, kind: 'essay' });
+  assert.equal(again.data.added, 0);
+  assert.match(again.data.reason, /mengulang/);
+  assert.match(seen.at(-1).body.messages[0].content, /SUDAH ADA/);
+  // a file without multiple-choice questions can still get essays
+  reply = essayReply([{ ...essay, question: 'Uraikan isi blangko laporan polisi!' }]);
+  items.insert({ id: 'pEss', name: 'Materi essay.pdf', folder_id: 'fRes', mime: 'application/pdf' });
+  assert.equal((await post({ id: 'pEss', pages, kind: 'essay' })).data.added, 1);
+  // remove one essay
+  const rm = await fetch(base + '/api/quiz/remove', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ id: 'pTkp', question: essay.question, kind: 'essay' }) });
+  assert.equal(rm.status, 200);
+  assert.equal((await folder()).files.find(x => x.id === 'pTkp').essays.length, 0);
+  await fetch(base + '/api', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ action: 'delete', id: 'pEss' }) });
+});
+
 test('deleting a file removes its questions', async () => {
   await fetch(base + '/api', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ action: 'delete', id: 'pTkp' }) });
   assert.deepEqual((await folder()).files.map(f => f.id), ['pForm']); // the blank form keeps its (empty) entry, so it isn't sent again

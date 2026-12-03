@@ -109,3 +109,30 @@ test('PDF text split into letter pieces is joined back into words', async () => 
   assert.equal(broken('Sebagai bahan untuk pelaksanaan d an pe nge mbangan pe nyi d i kan selanjutnya'), true);
   assert.equal(broken('Penyidik Polri wajib membuat berita acara pemeriksaan saksi dan tersangka di TKP'), false);
 });
+
+test('menjodohkan: one right answer per statement, distractors never duplicate an answer', async () => {
+  const { buildMatching } = await import('../../assets/quiz.mjs');
+  const mk = (q, a, wrong) => ({ prompt: q, options: [a, ...wrong], answer: 0 });
+  const qs = [
+    mk('Perpanjangan penahanan oleh penuntut umum', '40 hari', ['20 hari', '60 hari', '30 hari']),
+    mk('Penghentian penyidikan diberitahukan kepada', 'Penuntut Umum', ['Hakim', 'Advokat', 'Korban']),
+    mk('Tidak dapat dituntut dua kali atas perkara yang sama', 'Nebis in Idem', ['Fair Trial', 'Legalitas', 'Equality before the law']),
+    mk('Peradilan yang adil dan tidak memihak', 'Fair Trial', ['Nebis in Idem', 'Legalitas', 'Penyidikan']),
+    mk('Jawaban kembar', '40 hari', ['1', '2', '3']),                      // same answer as the first → skipped
+    mk('Jawaban terlalu panjang', 'x'.repeat(200), ['a', 'b', 'c']),
+  ];
+  let seed = 1; const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const m = buildMatching(qs, { count: 10, rand });
+  assert.equal(m.pairs.length, 4);
+  for (const p of m.pairs) assert.equal(m.right[p.right], p.answer);   // the letter points at the right answer
+  assert.equal(new Set(m.right.map(t => t.toLowerCase())).size, m.right.length); // no duplicate in the right column
+  assert.ok(m.right.length > m.pairs.length);                           // there are distractors
+  assert.equal(buildMatching(qs, { count: 2, rand }).pairs.length, 2);
+});
+
+test('essay: key points already written in the answer are detected', async () => {
+  const { essayHits } = await import('../../assets/quiz.mjs');
+  const points = ['Pertolongan pertama kepada korban', 'Penangkapan pelaku', 'Pengamanan TKP dengan garis polisi'];
+  assert.deepEqual(essayHits('Petugas memberi pertolongan kepada korban lalu melakukan penangkapan terhadap pelaku.', points), [true, true, false]);
+  assert.deepEqual(essayHits('', points), [false, false, false]);
+});

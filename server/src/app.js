@@ -9,7 +9,7 @@ import { FileStore } from '@tus/file-store';
 import { config } from './config.js';
 import { db, items, toApi, enqueue, uid, now, ID_RE } from './db.js';
 import { placeFile, kindOf, itemKind, trashItem, diskFree } from './storage.js';
-import { aiEnabled, quizStore, generateQuestions, mergeQuestions, noNewReason, quizModel, QuizAiError, MAX_CHARS, MAX_PER_FILE } from './ai-quiz.js';
+import { aiEnabled, quizStore, generateQuestions, mergeQuestions, noNewReason, quizModel, QuizAiError, MAX_CHARS, MAX_PER_FILE, generateEssays, mergeEssays, MAX_ESSAYS_PER_FILE } from './ai-quiz.js';
 import { track, stats } from './stats.js';
 import { COOKIE, login, logout, parseCookies, sessionUser, loginBlocked, loginFailed, loginSucceeded, admins } from './auth.js';
 
@@ -175,7 +175,7 @@ export function createApp() {
     const byId = new Map(files.map(f => [f.id, f]));
     res.set('Cache-Control', 'no-store').json({
       ok: true, ai: aiEnabled(),
-      files: quizStore.many([...byId.keys()]).map(r => ({ id: r.item_id, name: byId.get(r.item_id).name, questions: r.questions, subject: r.subject, subjectOk: r.subject_ok })),
+      files: quizStore.many([...byId.keys()]).map(r => ({ id: r.item_id, name: byId.get(r.item_id).name, questions: r.questions, essays: r.essays, subject: r.subject, subjectOk: r.subject_ok })),
     });
   });
   const generating = new Set();
@@ -190,6 +190,7 @@ export function createApp() {
       const pages = Array.isArray(b.pages) ? b.pages.slice(0, 200).map(p => String(p ?? '')) : null;
       if (!pages || !pages.length) return fail(400, 'Teks materi kosong');
       if (pages.reduce((n, p) => n + p.length, 0) > MAX_CHARS) return fail(413, 'Materi terlalu panjang untuk dibuatkan soal sekaligus');
+      if (b.kind === 'essay') return await makeEssays(item, pages, res);
       const have = quizStore.get(item.id);
       // more: tambah soal baru ke bank; force: buat ulang dari nol; selain itu: pakai yang sudah ada
       if (have && !b.force && !b.more) return res.json({ ok: true, count: have.questions.length, added: 0, cached: true });
@@ -221,9 +222,27 @@ export function createApp() {
     }
   });
 
+  // Soal essay: setiap permintaan menambah ± 8 soal baru ke bank essay file itu
+  async function makeEssays(item, pages, res) {
+    const old = quizStore.essays(item.id);
+    if (old.length >= MAX_ESSAYS_PER_FILE) return res.json({ ok: true, count: old.length, added: 0, full: true });
+    const key = 'essay:' + item.id;
+    if (generating.has(key)) return res.status(409).json({ ok: false, error: 'Soal essay untuk file ini sedang dibuat' });
+    generating.add(key);
+    try {
+      const chain = [];
+      for (let f = item; f; f = f.folder_id ? items.get(f.folder_id) : null) chain.unshift(f.name);
+      const out = await generateEssays({ name: item.name, pages, avoid: old.map(q => q.question), mapel: chain.length > 1 ? chain[0] : '', path: chain.join(' › ') });
+      const { all, added } = mergeEssays(old, out.essays);
+      if (added) quizStore.putEssays(item.id, quizModel(), all, out.chars);
+      res.json({ ok: true, count: all.length, added, reason: added ? null : (out.skipped || (out.returned ? 'Claude hanya mengulang soal essay yang sudah ada' : 'Claude tidak menemukan bahan soal essay baru di materi ini')) });
+    } finally { generating.delete(key); }
+  }
+
   app.post('/api/quiz/remove', sameOrigin, json, (req, res) => {
     if (!sessionUser(req.headers.cookie)) return res.status(401).json({ ok: false, error: 'Silakan masuk sebagai admin' });
-    const ok = quizStore.removeQuestion(String(req.body?.id || ''), String(req.body?.question || ''));
+    const remove = req.body?.kind === 'essay' ? quizStore.removeEssay : quizStore.removeQuestion;
+    const ok = remove(String(req.body?.id || ''), String(req.body?.question || ''));
     res.status(ok ? 200 : 404).json(ok ? { ok: true } : { ok: false, error: 'Soal tidak ditemukan' });
   });
 

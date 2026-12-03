@@ -349,4 +349,50 @@ export function buildQuiz(docs, { count = 10, seed, maxPerDoc } = {}) {
   return shuffle(qs, r).slice(0, count).map(({ unit, ...q }) => q);
 }
 
+// ——— Menjodohkan ———
+// Dari soal pilihan ganda yang sudah ada: pertanyaan = kolom kiri, jawaban benarnya = kolom kanan,
+// ditambah pengecoh (pilihan salah dari soal yang sama / jawaban soal lain) seperti soal ujian.
+// qs: [{ prompt, options[], answer, ... }]. Hasil: { pairs: [{ q, answer, right }], right: [teks] } (right = indeks jawaban di kolom kanan)
+const normA = t => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim();
+function shuffled(a, rand) { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+export function buildMatching(qs, { count = 10, extra, rand = Math.random, maxLen = 120 } = {}) {
+  const used = new Set(), pairs = [];
+  for (const q of shuffled(qs || [], rand)) {
+    if (pairs.length >= count) break;
+    const ans = q?.options?.[q.answer];
+    const k = normA(ans);
+    if (!k || ans.length > maxLen || used.has(k)) continue; // jawaban kembar → tidak bisa dijodohkan dengan pasti
+    used.add(k);
+    pairs.push({ q, answer: String(ans).trim() });
+  }
+  const want = extra ?? Math.min(8, Math.ceil(pairs.length * 0.6));
+  const pool = [];
+  for (const p of pairs) (p.q.options || []).forEach((o, i) => { if (i !== p.q.answer) pool.push(o); });
+  for (const q of qs || []) if (!pairs.some(p => p.q === q)) pool.push(q?.options?.[q.answer]);
+  const distract = [];
+  for (const o of shuffled(pool, rand)) {
+    if (distract.length >= want) break;
+    const k = normA(o);
+    if (!k || o.length > maxLen || used.has(k)) continue;
+    used.add(k);
+    distract.push(String(o).trim());
+  }
+  const right = shuffled([...pairs.map((p, i) => ({ text: p.answer, pair: i })), ...distract.map(text => ({ text, pair: -1 }))], rand);
+  pairs.forEach((p, i) => { p.right = right.findIndex(r => r.pair === i); });
+  return { pairs, right: right.map(r => r.text) };
+}
+
+// ——— Essay ———
+// Perkiraan kasar poin penilaian mana yang sudah disebut di jawaban taruna (kata penting dicocokkan, imbuhan diabaikan sebagian).
+// Hanya bantuan: taruna tetap menilai sendiri dengan mencentang poinnya.
+const essayWords = t => [...new Set((String(t || '').toLowerCase().match(/[\p{L}]{4,}|\d+/gu) || []).filter(w => !STOP.has(w)).map(w => w.slice(0, 5)))];
+export function essayHits(text, points) {
+  const have = new Set(essayWords(text));
+  return (points || []).map(p => {
+    const ws = essayWords(p);
+    if (!ws.length || !have.size) return false;
+    return ws.filter(w => have.has(w)).length / ws.length >= 0.6;
+  });
+}
+
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }

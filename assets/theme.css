@@ -1398,3 +1398,60 @@ body[data-page="stats"] #toolbar { display: none; }
 }
 @media print { .help-fab, .help-panel { display: none !important; } }
 .help-who .nowrap { white-space: nowrap; }
+
+/* ── Kuis: jenis soal (Pilihan ganda / Menjodohkan / Essay) ─────────────── */
+.quiz-modes { display: flex; gap: 8px; max-width: 760px; margin: 0 auto 4px; overflow-x: auto; scrollbar-width: none; }
+.quiz-modes::-webkit-scrollbar { display: none; }
+.quiz-modes button { flex: 0 0 auto; padding: 8px 14px; background: var(--card); color: var(--ink-2); border: 2.5px solid var(--outline); border-radius: 999px; font: 900 13.5px/1 Nunito, sans-serif; cursor: pointer; }
+.quiz-modes button[aria-selected="true"] { background: var(--gold-soft); color: var(--ink); box-shadow: var(--pop-sm); }
+.quiz-modes button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.quiz-overlay:has(.match) .quiz-head, .quiz-overlay:has(.match) .quiz-modes, .quiz-overlay:has(.match) .quiz-card { max-width: 1080px; }
+
+/* menjodohkan */
+.match-help { margin: 0 0 14px; color: var(--ink-2); font: 700 14px/1.5 Nunito, sans-serif; }
+.match { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.match-left { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.match-item { padding: 10px 12px; border: 2px solid var(--line); border-radius: 14px; }
+.match-item.ok { border-color: var(--green, #2e9e5b); background: var(--green-soft, #e3f5e9); }
+.match-item.no { border-color: var(--red, #c0392b); background: var(--red-soft, #fbe4e1); }
+.match-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: start; }
+.match-n { color: var(--ink-2); font: 1000 15px/1.5 Nunito, sans-serif; }
+.match-q { color: var(--ink); font: 700 14.5px/1.5 Nunito, sans-serif; overflow-wrap: anywhere; }
+.match-sel { width: 82px; min-height: 38px; padding: 4px 6px; background: var(--card); color: var(--ink); border: 2.5px solid var(--outline); border-radius: 10px; font: 900 14px Nunito, sans-serif; }
+.match-sel:disabled { opacity: 1; }
+.match-fb { margin: 8px 0 0 26px; color: var(--ink); font: 700 13.5px/1.5 Nunito, sans-serif; }
+.match-fb small { display: block; margin-top: 4px; color: var(--ink-2); }
+.match-right { position: sticky; top: 76px; padding: 12px 14px; background: var(--paper); border: 2px solid var(--line); border-radius: 14px; max-height: calc(100vh - 120px); overflow: auto; }
+.match-right h4 { margin: 0 0 8px; color: var(--ink); font: 1000 14px/1.2 Nunito, sans-serif; }
+.match-right ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.match-right li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 4px; align-items: baseline; color: var(--ink); font: 700 13.5px/1.45 Nunito, sans-serif; }
+.match-right li.used span { color: var(--ink-2); text-decoration: line-through; text-decoration-color: rgba(0,0,0,.25); }
+.match-right li small { color: var(--ink-2); font-weight: 800; white-space: nowrap; }
+.match-count { align-self: center; color: var(--ink-2); font: 800 13px Nunito, sans-serif; }
+.match-result { margin-bottom: 12px; }
+@media (max-width: 760px) {
+  .match { grid-template-columns: minmax(0, 1fr); }
+  .match-right { position: static; order: -1; max-height: 260px; }
+  .match-row { grid-template-columns: auto minmax(0, 1fr); }
+  .match-sel { grid-column: 2; width: 100%; }
+  .match-fb { margin-left: 0; }
+}
+
+/* essay */
+.essay-text { display: block; width: 100%; min-height: 150px; padding: 12px 14px; background: var(--card); color: var(--ink); border: 2.5px solid var(--outline); border-radius: 14px; font: 600 15px/1.55 Nunito, sans-serif; resize: vertical; }
+.essay-text:focus { outline: none; box-shadow: 0 0 0 4px var(--gold-soft); }
+.essay-text[readonly] { background: var(--paper); }
+.essay-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
+.essay-key { margin-top: 16px; padding: 14px 16px; background: var(--paper); border: 2px solid var(--line); border-radius: 14px; }
+.essay-key h4 { margin: 0 0 6px; color: var(--ink); font: 1000 15px/1.3 Nunito, sans-serif; }
+.essay-key h4 small { color: var(--ink-2); font-weight: 800; }
+.essay-answer { margin-bottom: 14px; color: var(--ink); font: 600 14.5px/1.6 Nunito, sans-serif; white-space: pre-wrap; }
+.essay-hint { margin: 0 0 8px; color: var(--ink-2); font: 700 12.5px/1.45 Nunito, sans-serif; }
+.essay-points { display: grid; gap: 6px; margin: 0 0 10px; padding: 0; list-style: none; }
+.essay-points label { display: flex; gap: 10px; align-items: flex-start; color: var(--ink); font: 700 14px/1.45 Nunito, sans-serif; cursor: pointer; }
+.essay-points input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--maroon); flex-shrink: 0; }
+.essay-summary { display: grid; gap: 6px; margin: 16px 0 0; padding-left: 20px; text-align: left; }
+.essay-summary li { color: var(--ink); font: 700 13.5px/1.45 Nunito, sans-serif; }
+.essay-summary li span { display: inline; }
+.essay-summary li b { float: right; margin-left: 10px; }
+@media (max-width: 480px) { .quiz-modes button { padding: 7px 11px; font-size: 12.5px; } }
