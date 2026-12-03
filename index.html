@@ -549,11 +549,6 @@
 </section>
 
 <script>
-// Maskot Kentung yang dipakai. SEMENTARA: Kentung PDLT (assets/kentung-pdlt/).
-// Kembali ke Kentung asli: ganti baris ini menjadi 'assets/kentung/'.
-window.KENTUNG_DIR = 'assets/kentung-pdlt/';
-</script>
-<script>
 // Sapaan Kentung sesuai jam. Dijalankan di sini, sebelum skrip utama, supaya hanya stiker yang tampil yang diunduh:
 // layar lebar memakai Kentung berdiri, HP memakai pose setengah badan sesuai sapaan.
 (function () {
@@ -565,10 +560,9 @@ window.KENTUNG_DIR = 'assets/kentung-pdlt/';
     : h >= 18 && h < 22 ? ['study', 'Selamat malam! Waktunya belajar.']
     : ['yawn', 'Sudah larut. Jangan lupa istirahat.'];
   document.getElementById('heroBubble').textContent = mood[1];
-  var KD = window.KENTUNG_DIR;
   if (/[?&]page=(courses|upload)\b/.test(location.search)) return; // beranda tidak tampil di halaman ini
-  document.getElementById('heroBustSrc').srcset = KD + mood[0] + '.webp';
-  document.getElementById('heroImg').src = KD + 'hello.webp';
+  document.getElementById('heroBustSrc').srcset = 'assets/kentung/' + mood[0] + '.webp';
+  document.getElementById('heroImg').src = 'assets/kentung/hello.webp';
 })();
 </script>
 
@@ -1103,25 +1097,14 @@ function fmtAgo(ts) {
   return d === 0 ? 'Hari ini' : d === 1 ? 'Kemarin' : d < 7 ? d + ' hari lalu' : fmtDate(ts);
 }
 
-// ——— Kentung: maskot stiker (<KENTUNG_DIR>/<pose>.webp), ukuran asli [lebar, tinggi] ———
-const K_PDLT = { angry: [400, 450], cool: [400, 480], cry: [428, 450], drink: [406, 456], eat: [410, 456], fight: [476, 550], game: [406, 478], guitar: [494, 478], heart: [396, 456], hello: [502, 1092], laptop: [392, 478], laugh: [436, 566], love: [462, 478], please: [416, 456], point: [408, 538], pray: [422, 450], pushup: [382, 454], relax: [468, 478], run: [456, 478], salute: [458, 566], sleep: [468, 440], smug: [378, 542], study: [512, 494], think: [466, 470], thumbs: [436, 542], tired: [406, 466], yawn: [432, 448] };
-const K_ASLI = { angry: [414, 454], cool: [382, 479], cry: [426, 440], drink: [424, 456], eat: [408, 467], fight: [470, 555], game: [394, 492], guitar: [458, 488], heart: [420, 476], hello: [468, 1000], laptop: [394, 500], laugh: [442, 534], love: [455, 465], please: [403, 456], point: [382, 527], pray: [400, 460], pushup: [465, 414], relax: [479, 496], run: [422, 510], salute: [458, 560], sleep: [534, 426], smug: [398, 528], study: [480, 488], think: [454, 458], thumbs: [478, 530], tired: [436, 460], yawn: [419, 446] };
+// ——— Kentung: maskot stiker (assets/kentung/<pose>.webp), ukuran asli [lebar, tinggi] ———
+const K = { angry: [414, 454], cool: [382, 479], cry: [426, 440], drink: [424, 456], eat: [408, 467], fight: [470, 555], game: [394, 492], guitar: [458, 488], heart: [420, 476], hello: [468, 1000], laptop: [394, 500], laugh: [442, 534], love: [455, 465], please: [403, 456], point: [382, 527], pray: [400, 460], pushup: [465, 414], relax: [479, 496], run: [422, 510], salute: [458, 560], sleep: [534, 426], smug: [398, 528], study: [480, 488], think: [454, 458], thumbs: [478, 530], tired: [436, 460], yawn: [419, 446] };
 // size = lebar tampil (px); tinggi mengikuti perbandingan gambar.
 // Tiap pose punya dua file: <pose>.webp dan <pose>-s.webp (setengah ukuran, ±15 KB).
 // Stiker kecil (kartu mapel, baris, toast) selalu memakai file kecil; yang besar dipilih browser sesuai layar.
-const KENTUNG_DIR = window.KENTUNG_DIR || 'assets/kentung/';
-const K = KENTUNG_DIR.includes('pdlt') ? K_PDLT : K_ASLI;
-// Stiker yang tertulis langsung di HTML (memuat, footer, login, bantuan) ikut memakai set yang dipilih
-if (KENTUNG_DIR !== 'assets/kentung/') for (const img of document.querySelectorAll('img[src*="assets/kentung/"]')) {
-  const pose = (img.getAttribute('src').match(/assets\/kentung\/([a-z]+)/) || [])[1];
-  if (!pose || !K[pose]) continue;
-  img.src = img.getAttribute('src').replace('assets/kentung/', KENTUNG_DIR);
-  if (img.getAttribute('srcset')) img.srcset = img.getAttribute('srcset').replaceAll('assets/kentung/', KENTUNG_DIR).replace(/\d+w,/, Math.round(K[pose][0] / 2) + 'w,').replace(/\d+w$/, K[pose][0] + 'w');
-  img.width = K[pose][0]; img.height = K[pose][1];
-}
 function kentung(pose, size, cls = '', alt = '') {
   if (!K[pose]) pose = 'thumbs';
-  const [w, h] = K[pose], src = KENTUNG_DIR + pose;
+  const [w, h] = K[pose], src = 'assets/kentung/' + pose;
   const files = size <= 100 ? `src="${src}-s.webp"` : `src="${src}.webp" srcset="${src}-s.webp ${Math.round(w / 2)}w, ${src}.webp ${w}w" sizes="${size}px"`;
   return `<img class="k-sticker ${cls}" ${files} alt="${esc(alt)}" width="${w}" height="${h}" style="--k:${size}px" loading="lazy" decoding="async" draggable="false">`;
 }
@@ -4449,7 +4432,7 @@ const KENTUNG_LINES = [
   ['guitar', 'Selingi belajar dengan hal yang kamu suka.'],
 ];
 function setHeroMood(pose, text) {
-  $('heroBustSrc').srcset = KENTUNG_DIR + pose + '.webp';
+  $('heroBustSrc').srcset = 'assets/kentung/' + pose + '.webp';
   const bubble = $('heroBubble');
   bubble.textContent = text;
   for (const el of [bubble, $('heroImg')]) { el.classList.remove('k-pop'); void el.offsetWidth; el.classList.add('k-pop'); }
