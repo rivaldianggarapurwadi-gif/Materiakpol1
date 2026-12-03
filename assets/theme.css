@@ -1398,3 +1398,14 @@ body[data-page="stats"] #toolbar { display: none; }
 }
 @media print { .help-fab, .help-panel { display: none !important; } }
 .help-who .nowrap { white-space: nowrap; }
+
+/* ——— Maskot depan: Normal / PDLT ——— */
+.mascot-switch { display: inline-flex; align-items: center; gap: 4px; margin-top: 14px; padding: 3px; border: 2px solid rgba(255,255,255,.35); border-radius: 999px; color: rgba(255,255,255,.85); font: 800 12.5px/1 Nunito, sans-serif; }
+.mascot-switch span { padding: 0 6px 0 8px; }
+.mascot-switch button { padding: 6px 12px; border: 0; border-radius: 999px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.mascot-switch button[aria-pressed="true"] { background: var(--gold, #f5b82e); color: #2a1a12; }
+.mascot-switch button:focus-visible { outline: 3px solid var(--gold-2, #ffd66b); outline-offset: 2px; }
+/* HP: kepala penampil hanya setengah badan → versi PDLT dipotong dari atas sampai pinggang */
+@media (max-width: 720px) {
+  .hero-kentung.is-pdlt .k-sticker { height: calc(var(--k) * 1.25); object-fit: cover; object-position: top; }
+}
