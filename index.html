@@ -481,7 +481,7 @@
 @media(max-width:700px) { .video-grid { grid-template-columns:1fr; } }
 
 </style>
-<link rel="stylesheet" href="assets/theme.css?v=mascot-1">
+<link rel="stylesheet" href="assets/theme.css?v=help-1">
 </head>
 <body>
 <a class="skip-link" href="#library">Langsung ke materi</a>
@@ -540,11 +540,6 @@
         <a class="btn gold" href="#mapel" onclick="return jumpTo('mapelSection')">Pilih mapel</a>
         <a class="btn ghost" href="?page=courses">Kursus video</a>
       </div>
-      <div class="mascot-switch" role="group" aria-label="Pilih maskot">
-        <span>Maskot:</span>
-        <button type="button" data-mascot="normal" onclick="setMascot('normal')" aria-pressed="true">Normal</button>
-        <button type="button" data-mascot="pdlt" onclick="setMascot('pdlt')" aria-pressed="false">PDLT</button>
-      </div>
     </div>
     <div class="hero-brand">
       <span class="crest-plate"><img class="hero-crest" src="assets/manggala-satya-360.webp" srcset="assets/manggala-satya-192.webp 192w, assets/manggala-satya-360.webp 360w" sizes="(max-width: 720px) 52px, 154px" alt="Lambang Manggala Satya" width="360" height="360"></span>
@@ -566,13 +561,8 @@
     : ['yawn', 'Sudah larut. Jangan lupa istirahat.'];
   document.getElementById('heroBubble').textContent = mood[1];
   if (/[?&]page=(courses|upload)\b/.test(location.search)) return; // beranda tidak tampil di halaman ini
-  // Maskot depan: versi Normal atau PDLT (pilihan disimpan di perangkat ini)
-  window.HERO_POSE = mood[0];
-  var pdlt = false;
-  try { pdlt = localStorage.getItem('akpol_mascot') === '"pdlt"'; } catch (e) {}
-  document.getElementById('heroBustSrc').srcset = pdlt ? 'assets/kentung/hello-pdlt.webp' : 'assets/kentung/' + mood[0] + '.webp';
-  document.getElementById('heroImg').src = pdlt ? 'assets/kentung/hello-pdlt.webp' : 'assets/kentung/hello.webp';
-  if (pdlt) document.getElementById('heroKentungBtn').classList.add('is-pdlt');
+  document.getElementById('heroBustSrc').srcset = 'assets/kentung/' + mood[0] + '.webp';
+  document.getElementById('heroImg').src = 'assets/kentung/hello.webp';
 })();
 </script>
 
@@ -4441,24 +4431,8 @@ const KENTUNG_LINES = [
   ['heart', 'Belajar bareng satu angkatan lebih seru.'],
   ['guitar', 'Selingi belajar dengan hal yang kamu suka.'],
 ];
-// ——— Maskot depan: Normal (Kentung biasa) atau PDLT ———
-const MASCOT_PDLT = 'assets/kentung/hello-pdlt.webp';
-const mascotIsPdlt = () => store('akpol_mascot', 'normal') === 'pdlt';
-function setMascot(v) {
-  storeSet('akpol_mascot', v === 'pdlt' ? 'pdlt' : 'normal');
-  const pdlt = mascotIsPdlt();
-  $('heroImg').src = pdlt ? MASCOT_PDLT : 'assets/kentung/hello.webp';
-  $('heroBustSrc').srcset = pdlt ? MASCOT_PDLT : 'assets/kentung/' + (heroPose || 'salute') + '.webp';
-  $('heroKentungBtn').classList.toggle('is-pdlt', pdlt);
-  document.querySelectorAll('.mascot-switch [data-mascot]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mascot === (pdlt ? 'pdlt' : 'normal'))));
-  $('heroImg').classList.remove('k-pop'); void $('heroImg').offsetWidth; $('heroImg').classList.add('k-pop');
-}
-let heroPose = window.HERO_POSE || null;
-// tombol pilihan menunjukkan maskot yang sedang dipakai
-document.querySelectorAll('.mascot-switch [data-mascot]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mascot === (mascotIsPdlt() ? 'pdlt' : 'normal'))));
 function setHeroMood(pose, text) {
-  heroPose = pose;
-  $('heroBustSrc').srcset = mascotIsPdlt() ? MASCOT_PDLT : 'assets/kentung/' + pose + '.webp';
+  $('heroBustSrc').srcset = 'assets/kentung/' + pose + '.webp';
   const bubble = $('heroBubble');
   bubble.textContent = text;
   for (const el of [bubble, $('heroImg')]) { el.classList.remove('k-pop'); void el.offsetWidth; el.classList.add('k-pop'); }
