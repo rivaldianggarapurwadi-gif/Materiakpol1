@@ -18,7 +18,7 @@ const HELP = `Materi AKPOL — perintah admin
   migrate-drive [URL]       Pindahkan semua materi dari Google Drive (URL Web App Apps Script)
   fix-extensions            Beri ekstensi (.mp4, .pptx, …) pada file tanpa ekstensi agar bisa diputar/dipratinjau
   dedupe [--apply]          Hapus file kembar (nama & ukuran sama di folder yang sama); tanpa --apply: hanya daftar
-  organize-mapel [--apply]  Rapikan materi ke satu folder per mapel + subfolder Video/PPT/Tentir
+  organize-mapel [--apply]  Rapikan materi ke satu folder per mapel + subfolder MATERI DOSEN / TENTIR PDF / TENTIR PPT / VIDEO
                             (tanpa --apply: hanya rencana)
   loadtest [URL] [--max N]  Uji beban: berapa orang bisa menonton bersamaan (hanya membaca)
   purge-trash [hari]        Hapus permanen isi sampah yang lebih lama dari [hari] (bawaan ${config.trashDays})

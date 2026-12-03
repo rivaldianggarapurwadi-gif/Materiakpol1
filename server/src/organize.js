@@ -1,5 +1,6 @@
 // Sort the library into one top-level folder per subject (mapel), matching item names against keywords,
-// then give every mapel the subfolders Video / PPT / Tentir and sort its loose files into them.
+// then give every mapel exactly the subfolders MATERI DOSEN / TENTIR PDF / TENTIR PPT / VIDEO and move everything
+// inside the mapel into them (old folders such as "PPT", "PPT Dosen", "Tentir", "Video" are merged and removed).
 // Default is a dry run that only prints the plan; pass apply: true to move things.
 //   node src/cli.js organize-mapel           (lihat rencana)
 //   node src/cli.js organize-mapel --apply   (jalankan)
@@ -22,19 +23,35 @@ export const MAPEL = [
 ];
 
 // Subfolders inside every mapel folder, in display order.
-export const SUBFOLDERS = ['Video', 'PPT', 'Tentir'];
+export const SUBFOLDERS = ['MATERI DOSEN', 'TENTIR PDF', 'TENTIR PPT', 'VIDEO'];
+const [MATERI, TPDF, TPPT, VIDEO] = SUBFOLDERS;
 const VIDEO_EXT = /\.(mp4|m4v|mov|webm|mkv|avi|3gp|ogv|wmv|flv|mpg|mpeg|ts|mts)$/i;
 const SLIDE_EXT = /\.(ppt|pptx|pps|ppsx|pptm|odp|key)$/i;
 const TENTIR_WORDS = ['tentir', 'rangkuman', 'ringkasan', 'resume', 'kisi kisi', 'soal', 'latihan soal', 'bank soal', 'catatan'];
+const isVideo = it => String(it.mime).startsWith('video/') || VIDEO_EXT.test(it.name); // also YouTube links
+const tentirFile = it => (SLIDE_EXT.test(it.name) ? TPPT : TPDF);
 
-// Which subfolder a file belongs in: 'Video' | 'PPT' | 'Tentir' | null (stays in the mapel folder)
+// Which subfolder a loose file in a mapel folder belongs in
 export function subfolderFor(item) {
   if (item.is_folder) return null;
-  if (String(item.mime).startsWith('video/') || VIDEO_EXT.test(item.name)) return 'Video'; // also YouTube links
+  if (isVideo(item)) return VIDEO;
   const n = norm(item.name);
-  if (TENTIR_WORDS.some(w => n.includes(' ' + w + ' '))) return 'Tentir';
-  if (SLIDE_EXT.test(item.name)) return 'PPT';
-  return null;
+  if (TENTIR_WORDS.some(w => n.includes(' ' + w + ' '))) return tentirFile(item);
+  return MATERI;
+}
+
+// What an existing folder inside a mapel is: one of the four targets, an old folder whose contents are merged
+// into a target ('materi' | 'tentir' | 'video'), or 'keep' (unknown name → moved whole into MATERI DOSEN).
+const VIDEO_NAMES = ['video', 'videos', 'tentir video', 'video tentir', 'video pembelajaran', 'rekaman'];
+const MATERI_NAMES = ['ppt', 'ppt dosen', 'materi', 'materi dosen', 'materi kuliah', 'bahan ajar', 'slide', 'slides', 'modul', 'pdf', 'dosen'];
+export function folderKind(name, mapel) {
+  const n = norm(name).trim();
+  const target = SUBFOLDERS.find(t => norm(t).trim() === n);
+  if (target) return { target };
+  if (VIDEO_NAMES.includes(n)) return { merge: 'video' };
+  if (n.startsWith('tentir') || n.startsWith('rangkuman') || TENTIR_WORDS.includes(n)) return { merge: 'tentir' };
+  if (MATERI_NAMES.includes(n) || (mapel && (n === norm(mapel.name).trim() || mapel.words.includes(n)))) return { merge: 'materi' };
+  return { keep: true };
 }
 
 // "Modul_Lalu-Lintas (2025).pdf" → " modul lalu lintas 2025 pdf "
@@ -107,24 +124,36 @@ export function organizeMapel({ apply = false, log = console.log } = {}) {
   };
   walk(null);
 
-  // 3) Subfolders Video / PPT / Tentir in every mapel folder; loose files in a mapel folder are sorted into them.
-  //    Files already in any folder below the mapel (e.g. "Pertemuan 1") are left where they are.
-  const willSit = new Map(); // file id → mapel name it will sit directly in
-  for (const m of MAPEL) for (const it of children(target[m.name])) if (!it.is_folder) willSit.set(it.id, { it, mapel: m.name });
-  for (const x of moves) if (!x.it.is_folder) willSit.set(x.it.id, { it: x.it, mapel: x.mapel });
-  const subMoves = [], stays = [];
-  for (const { it, mapel } of willSit.values()) {
-    const sub = subfolderFor(it);
-    if (sub) subMoves.push({ it, mapel, sub }); else stays.push({ it, mapel });
-  }
-  const subCreated = [];
+  // 3) Inside every mapel: exactly the four subfolders. Old folders are merged into them, loose files sorted.
+  //    (Folders moved in by step 2 are treated the same way.)
+  const inMapel = new Map(MAPEL.map(m => [m.name, [...children(target[m.name])]]));
+  for (const x of moves) inMapel.get(x.mapel).push(x.it);
+  const subCreated = [], subRenamed = [], subMoves = [], merged = [], kept = [];
   const subTarget = {}; // `${mapel}/${sub}` → folder id
   for (const m of MAPEL) {
+    const list = inMapel.get(m.name);
     for (const sub of SUBFOLDERS) {
-      const existing = children(target[m.name]).find(i => i.is_folder && norm(i.name) === norm(sub));
-      if (existing) { subTarget[m.name + '/' + sub] = existing.id; continue; }
-      subCreated.push(`${m.name}/${sub}`);
-      if (apply) subTarget[m.name + '/' + sub] = items.insert({ id: uid(), name: sub, is_folder: true, folder_id: target[m.name] }).id;
+      const existing = list.find(i => i.is_folder && folderKind(i.name, m).target === sub);
+      if (existing) {
+        subTarget[m.name + '/' + sub] = existing.id;
+        if (existing.name !== sub) subRenamed.push({ it: existing, mapel: m.name, to: sub });
+      } else {
+        subCreated.push(`${m.name}/${sub}`);
+        subTarget[m.name + '/' + sub] = apply ? items.insert({ id: uid(), name: sub, is_folder: true, folder_id: target[m.name] }).id : `(baru) ${m.name}/${sub}`;
+      }
+    }
+    const to = sub => ({ mapel: m.name, sub });
+    for (const it of list) {
+      if (!it.is_folder) { subMoves.push({ it, ...to(subfolderFor(it)) }); continue; }
+      const k = folderKind(it.name, m);
+      if (k.target) continue;
+      if (k.keep) { kept.push({ it, mapel: m.name }); subMoves.push({ it, ...to(MATERI) }); continue; }
+      merged.push({ it, mapel: m.name, kind: k.merge });
+      for (const c of children(it.id)) {
+        const sub = c.is_folder ? (k.merge === 'video' ? VIDEO : k.merge === 'tentir' ? TPDF : MATERI)
+          : isVideo(c) ? VIDEO : k.merge === 'tentir' ? tentirFile(c) : MATERI;
+        subMoves.push({ it: c, ...to(sub), from: it.name });
+      }
     }
   }
 
@@ -132,6 +161,8 @@ export function organizeMapel({ apply = false, log = console.log } = {}) {
   if (renamed.length) log(`Folder ${apply ? 'diganti nama' : 'akan diganti nama'}: ${renamed.map(x => `"${x.from}" → "${x.to}"`).join(', ')}`);
   if (created.length) log(`Folder mapel ${apply ? 'dibuat' : 'akan dibuat'}: ${created.join(', ')}`);
   if (subCreated.length) log(`Subfolder ${SUBFOLDERS.join(' / ')} ${apply ? 'dibuat' : 'akan dibuat'}: ${subCreated.length} folder di ${new Set(subCreated.map(x => x.split('/')[0])).size} mapel`);
+  if (subRenamed.length) log(`Subfolder ${apply ? 'diganti nama' : 'akan diganti nama'}: ${subRenamed.map(x => `${x.mapel} › "${x.it.name}" → "${x.to}"`).join(', ')}`);
+  if (apply) for (const x of subRenamed) items.update(x.it.id, { name: x.to });
   for (const m of MAPEL) {
     const mine = moves.filter(x => x.mapel === m.name);
     if (!mine.length) continue;
@@ -141,13 +172,14 @@ export function organizeMapel({ apply = false, log = console.log } = {}) {
   if (apply) for (const x of moves) items.move(x.it.id, target[x.mapel]);
   if (subMoves.length) {
     log(`\n🗂️  Ke subfolder (${subMoves.length}):`);
-    for (const x of subMoves) log(`   • ${x.it.name}   → ${x.mapel} › ${x.sub}`);
+    for (const x of subMoves) log(`   ${x.it.is_folder ? '📁' : '•'} ${x.it.name}   → ${x.mapel} › ${x.sub}${x.from ? `   (dari folder "${x.from}")` : ''}`);
   }
   if (apply) for (const x of subMoves) items.move(x.it.id, subTarget[x.mapel + '/' + x.sub]);
-  if (stays.length) {
-    log(`\n📄 Tetap di folder mapel, bukan video/PPT/tentir — pindahkan sendiri bila perlu (${stays.length}):`);
-    for (const x of stays.slice(0, 200)) log(`   • ${x.it.name}   (${x.mapel})`);
+  if (merged.length) {
+    log(`\n🧹 Folder lama digabung lalu dihapus (${merged.length}): ${merged.map(x => `${x.mapel} › ${x.it.name}`).join(', ')}`);
+    if (apply) for (const x of merged) if (!items.all().some(i => i.folder_id === x.it.id)) items.delete(x.it.id);
   }
+  if (kept.length) log(`\n📦 Folder lain dipindah utuh ke ${MATERI}: ${kept.map(x => `${x.mapel} › ${x.it.name}`).join(', ')}`);
   if (ambiguous.length) {
     log(`\n❓ Cocok ke lebih dari satu mapel — tidak dipindah (${ambiguous.length}):`);
     for (const it of ambiguous) log(`   ${it.is_folder ? '📁' : '•'} ${it.name}   (di: ${pathOf(it)})`);
@@ -158,7 +190,7 @@ export function organizeMapel({ apply = false, log = console.log } = {}) {
     if (unmatched.length > 200) log(`   … dan ${unmatched.length - 200} lainnya`);
   }
   const movedCount = new Set([...moves, ...subMoves].map(x => x.it.id)).size; // a file can move twice (into the mapel, then its subfolder)
-  log(`\n${apply ? 'Selesai' : 'Rencana'}: ${movedCount} item ${apply ? 'dipindahkan' : 'akan dipindahkan'}, ${created.length} folder mapel dan ${subCreated.length} subfolder ${apply ? 'dibuat' : 'baru'}, ${ambiguous.length + unmatched.length} dibiarkan.`);
+  log(`\n${apply ? 'Selesai' : 'Rencana'}: ${movedCount} item ${apply ? 'dipindahkan' : 'akan dipindahkan'}, ${created.length} folder mapel dan ${subCreated.length} subfolder ${apply ? 'dibuat' : 'baru'}, ${merged.length} folder lama ${apply ? 'dihapus' : 'akan dihapus'}, ${ambiguous.length + unmatched.length} dibiarkan.`);
   if (!apply) log('Belum ada yang diubah. Jalankan dengan --apply untuk memindahkan.');
-  return { moves: moves.length, subMoves: subMoves.length, created, renamed, subCreated, ambiguous: ambiguous.map(i => i.name), unmatched: unmatched.map(i => i.name), stays: stays.map(x => x.it.name) };
+  return { moves: moves.length, subMoves: subMoves.length, created, renamed, subCreated, subRenamed: subRenamed.map(x => x.to), merged: merged.map(x => x.it.name), kept: kept.map(x => x.it.name), ambiguous: ambiguous.map(i => i.name), unmatched: unmatched.map(i => i.name) };
 }

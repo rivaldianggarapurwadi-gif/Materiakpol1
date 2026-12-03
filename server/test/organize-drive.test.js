@@ -61,20 +61,20 @@ test('Drive folders named after a subject become the subject folder and get sort
   assert.equal(root('Lantas').id, 'lan');
   assert.equal(items.all().filter(i => i.is_folder && !i.folder_id).length, 11);
 
-  // files inside them land in Video / PPT; PDFs without a hint stay in the subject folder
-  assert.equal(items.get('a1').folder_id, sub('Administrasi Kepolisian', 'PPT').id);
-  assert.equal(items.get('v1').folder_id, sub('Administrasi Kepolisian', 'Video').id);
-  assert.equal(items.get('r1').folder_id, sub('Reserse', 'PPT').id);
-  assert.equal(items.get('r2').folder_id, 'res');
-  assert.equal(items.get('i2').folder_id, sub('Intel', 'PPT').id);
-  assert.equal(items.get('p1').folder_id, sub('Polair', 'PPT').id);
+  // files inside them land in the four subfolders (lecture material → MATERI DOSEN)
+  assert.equal(items.get('a1').folder_id, sub('Administrasi Kepolisian', 'MATERI DOSEN').id);
+  assert.equal(items.get('v1').folder_id, sub('Administrasi Kepolisian', 'VIDEO').id);
+  assert.equal(items.get('r1').folder_id, sub('Reserse', 'MATERI DOSEN').id);
+  assert.equal(items.get('r2').folder_id, sub('Reserse', 'MATERI DOSEN').id);
+  assert.equal(items.get('i2').folder_id, sub('Intel', 'MATERI DOSEN').id);
+  assert.equal(items.get('p1').folder_id, sub('Polair', 'MATERI DOSEN').id);
 
   // loose root files go to their subject
-  assert.equal(items.get('l1').folder_id, sub('Polair', 'PPT').id);
-  assert.equal(items.get('l2').folder_id, sub('Intel', 'PPT').id);
-  assert.equal(items.get('l3').folder_id, sub('Binmas', 'PPT').id);
-  assert.equal(items.get('l4').folder_id, 'res');
-  assert.equal(items.get('l5').folder_id, sub('IELTS', 'PPT').id);
+  assert.equal(items.get('l1').folder_id, sub('Polair', 'MATERI DOSEN').id);
+  assert.equal(items.get('l2').folder_id, sub('Intel', 'MATERI DOSEN').id);
+  assert.equal(items.get('l3').folder_id, sub('Binmas', 'MATERI DOSEN').id);
+  assert.equal(items.get('l4').folder_id, sub('Reserse', 'MATERI DOSEN').id);
+  assert.equal(items.get('l5').folder_id, sub('IELTS', 'MATERI DOSEN').id);
   assert.equal(items.get('l6').folder_id, null); // not recognised: stays where it is
   assert.ok(r.unmatched.includes('PPT HEATSTROKE.pptx'));
 

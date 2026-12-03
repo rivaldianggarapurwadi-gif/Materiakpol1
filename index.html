@@ -1641,9 +1641,12 @@ function clearSearch() {
 }
 function sortMode() { return store('akpol_sort', 'name'); }
 function setSort(mode) { storeSet('akpol_sort', mode); renderFiles(); }
+// Subfolder tiap mapel selalu tampil dengan urutan ini, apa pun pilihan urutan
+const SUB_ORDER = ['materi dosen', 'tentir pdf', 'tentir ppt', 'video'];
+const subRank = i => { const k = i.is_folder ? SUB_ORDER.indexOf(i.name.trim().toLowerCase()) : -1; return k < 0 ? 99 : k; };
 function sortList(list) {
   const byNew = sortMode() === 'new';
-  return list.sort((a, b) => (b.is_folder - a.is_folder)
+  return list.sort((a, b) => (b.is_folder - a.is_folder) || (subRank(a) - subRank(b))
     || (byNew && !a.is_folder ? String(b.created_at).localeCompare(String(a.created_at)) : 0)
     || natCmp(a.name, b.name));
 }
