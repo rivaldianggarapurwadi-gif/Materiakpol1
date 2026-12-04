@@ -307,15 +307,32 @@ const step = async (name, fn) => {
     await page.fill('#tgDetail', 'Tulis tangan dua halaman.');
     await page.fill('#tgDue', new Date(Date.now() + 7 * 3600e3 + 86400e3).toISOString().slice(0, 10)); // besok (WIB)
     await page.click('#tgSaveBtn');
-    await page.waitForSelector('#tugasRemindModal', { state: 'visible' });
-    assert.match(await page.inputValue('#tgRemindText'), /TUGAS BARU[\s\S]*Resume uji e2e[\s\S]*page=tugas#t=/);
-    await page.click('#tugasRemindModal .modal-footer .btn:has-text("Batal")');
     await page.waitForSelector('.tg-card:has-text("Resume uji e2e")');
-    await page.screenshot({ path: path.join(SHOTS, '8-tugas.png') });
+    assert.match(await page.textContent('.tg-proof summary'), /belum diumumkan/);
 
+    // Tugas starts unpublished: cadets see a closed card, no link, no assignment
     const c = await browser.newContext({ ...devices['Pixel 7'] });
     const cp = await c.newPage();
     watchErrors(cp, 'tugas (taruna)');
+    await cp.goto(BASE + '/');
+    await cp.waitForSelector('.portal-card.tugas.closed');
+    assert.equal(await cp.locator('.tugas-mini').count(), 0);
+    assert.equal(await cp.locator('#subwebBar a[data-sub="tugas"]').isVisible(), false);
+    assert.equal(await cp.locator('.tabbar a[data-sub="tugas"]').isVisible(), false);
+    await cp.goto(BASE + '/?page=tugas');
+    await cp.waitForSelector('#tugasView .state-card:has-text("belum dibuka")');
+    assert.equal(await cp.locator('.tg-card').count(), 0);
+
+    // the admin publishes it
+    await page.click('#tugasView [data-act="publish"]');
+    await page.click('#confirmOk');
+    await page.waitForSelector('#tugasView [data-act="remind-all"]');
+    await page.click('.tg-card [data-act="remind"]');
+    await page.waitForSelector('#tugasRemindModal', { state: 'visible' });
+    assert.match(await page.inputValue('#tgRemindText'), /PENGINGAT TUGAS[\s\S]*Resume uji e2e[\s\S]*page=tugas#t=/);
+    await page.click('#tugasRemindModal .modal-footer .btn:has-text("Batal")');
+    await page.screenshot({ path: path.join(SHOTS, '8-tugas.png') });
+
     await cp.goto(BASE + '/');
     await cp.waitForSelector('.tugas-mini');
     await noOverflow(cp, 'portal');

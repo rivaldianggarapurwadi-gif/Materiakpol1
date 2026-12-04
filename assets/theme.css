@@ -1622,3 +1622,12 @@ textarea.form-input { min-height: 96px; resize: vertical; font-family: inherit; 
   .subweb-inner { gap: 2px; padding-inline: 8px; }
   .subweb-bar a { gap: 4px; padding: 6px 9px; font-size: 13px; }
 }
+/* Tugas belum diterbitkan: link disembunyikan untuk taruna, kartu portal tampil tertutup */
+a[data-sub="tugas"][hidden] { display: none !important; }
+.portal-card.closed { background: transparent; border-style: dashed; box-shadow: none; cursor: default; }
+.portal-card.closed:hover { transform: none; }
+.portal-card.closed > b, .portal-card.closed .portal-go { color: var(--ink-2); }
+.portal-card.closed .portal-art { opacity: .75; }
+.portal-card.closed small { background: var(--card); color: var(--ink-2); }
+.tg-adminbar.tg-unpub { background: var(--maroon-soft); }
+.tg-adminbar .link-btn { margin-left: 0; font-size: 12.5px; }

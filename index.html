@@ -481,7 +481,7 @@
 @media(max-width:700px) { .video-grid { grid-template-columns:1fr; } }
 
 </style>
-<link rel="stylesheet" href="assets/theme.css?v=subweb-1">
+<link rel="stylesheet" href="assets/theme.css?v=subweb-2">
 </head>
 <body>
 <a class="skip-link" href="#library">Langsung ke materi</a>
@@ -526,7 +526,7 @@
   <div class="subweb-inner">
     <a href="./" data-sub="portal">🏠 <span>Beranda</span></a>
     <a href="?page=materi" data-sub="bahan">📚 <span>Bahan Pelajaran</span></a>
-    <a href="?page=tugas" data-sub="tugas">📝 <span>Tugas</span><i class="subweb-count" id="subwebTugasCount" hidden></i></a>
+    <a href="?page=tugas" data-sub="tugas" hidden>📝 <span>Tugas</span><i class="subweb-count" id="subwebTugasCount" hidden></i></a>
   </div>
 </nav>
 
@@ -754,7 +754,7 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></svg>
     <span>Bahan</span>
   </a>
-  <a class="tab-link sub-tab server-only" data-sub="tugas" href="?page=tugas">
+  <a class="tab-link sub-tab server-only" data-sub="tugas" href="?page=tugas" hidden>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4.5h6"/><path d="m9 12.5 2 2 4-4.5"/></svg>
     <span>Tugas</span>
   </a>
@@ -1669,6 +1669,7 @@ function setAdmin(on, user) {
   document.body.classList.toggle('is-admin', on);
   if (SERVER) document.getElementById('adminName').textContent = on ? 'Keluar (' + (user || 'admin') + ')' : 'Keluar';
   if (changed && currentView === 'stats') { if (statsBooted) loadStatsPage(); return; }
+  if (SERVER) subwebLinks();
   if (currentView === 'portal' || currentView === 'tugas') { if (changed && loaded) subwebRefresh(); return; }
   if (changed && ADMIN_SPACE) { if (!on) allItems = []; else if (loaded) { loadAndRender(); return; } }
   if (changed && loaded) { renderBreadcrumb(); renderStats(); renderFiles(); }
@@ -1769,7 +1770,7 @@ function showStatus(html) {
 }
 
 async function loadAndRender() {
-  if (currentView === 'stats') return loadStatsPage();
+  if (currentView === 'stats') { tugasLoad().catch(() => {}); return loadStatsPage(); }
   if (currentView === 'portal' || currentView === 'tugas') return loadSubweb();
   if (!apiReady()) {
     showStatus(stateCard('laptop', 'Server belum diatur', 'Isi <code>DRIVE_API_URL</code> di index.html dengan URL Web App Google Apps Script (lihat SETUP.md).'));
@@ -1962,7 +1963,7 @@ function configurePage() {
     if (link.dataset.page === currentView) link.setAttribute('aria-current', 'page');
   });
   document.body.dataset.sub = SUBWEB;
-  document.querySelectorAll('[data-sub]').forEach(a => { if (a.dataset.sub === SUBWEB) a.setAttribute('aria-current', 'page'); });
+  document.querySelectorAll('a[data-sub]').forEach(a => { if (a.dataset.sub === SUBWEB) a.setAttribute('aria-current', 'page'); });
   if (SERVER) { // "./" sekarang portal; beranda Bahan Pelajaran pindah ke ?page=materi
     document.querySelectorAll('a[data-page="files"]').forEach(a => { a.href = '?page=materi'; });
     document.querySelector('header .logo').setAttribute('aria-label', 'Manggala Satya 60, ke beranda portal');
@@ -2279,12 +2280,20 @@ function renderFolderExams() {
   }).join('');
 }
 // ——— Sub-web Tugas: data dipakai portal, beranda Bahan Pelajaran, folder mapel dan halaman Tugas ———
-const TUGAS = { list: [], done: new Set(), loaded: false };
+// published: sub-web Tugas sudah diterbitkan admin. Selama belum, taruna tidak melihat apa pun (server pun tidak mengirim datanya).
+const TUGAS = { list: [], done: new Set(), loaded: false, published: false, publishedAt: null, publishedBy: null };
 async function tugasLoad(mark = false) {
   if (!SERVER) return;
   const r = await apiPost('tugasList', { visitor: VISITOR, mark });
   TUGAS.list = r.tugas; TUGAS.done = new Set(r.done); TUGAS.loaded = true;
+  TUGAS.published = !!r.published; TUGAS.publishedAt = r.publishedAt || null; TUGAS.publishedBy = r.publishedBy || null;
   tugasBadge();
+  subwebLinks();
+}
+// Link "Tugas" di bilah sub-web dan tab bawah: hanya tampil bila sudah diterbitkan, atau untuk admin
+function subwebLinks() {
+  const show = TUGAS.published || (SERVER && isAdmin);
+  document.querySelectorAll('a[data-sub="tugas"]').forEach(a => { a.hidden = !show; }); // hanya link (body juga memakai data-sub)
 }
 // Tenggat dihitung dalam WIB; tanpa jam = sampai akhir hari itu
 function tugasDueAt(t) { return t.due ? new Date(`${t.due}T${t.dueTime || '23:59'}:00+07:00`) : null; }
@@ -2357,13 +2366,19 @@ function renderPortal() {
         <small>${loaded ? `${mapel} mapel · ${files} file` : 'Materi dan video tiap mapel'}</small>
         <span class="portal-go">Buka Bahan Pelajaran →</span>
       </a>
-      <a class="portal-card tugas${mine.length ? ' has-due' : ''}" href="?page=tugas">
+      ${TUGAS.published || isAdmin ? `<a class="portal-card tugas${mine.length ? ' has-due' : ''}" href="?page=tugas">
         ${kentung('point', 122, 'portal-art')}
         <span class="portal-kicker">SUB-WEB</span><b>Tugas</b>
         <span class="portal-desc">Daftar tugas tiap mapel, instruksi, dan tenggatnya. Dicatat Tim Akademik supaya tidak ada yang ketinggalan.</span>
-        <small>${esc(tugasNote)}</small>
-        <span class="portal-go">Buka Tugas →</span>
-      </a>
+        <small>${TUGAS.published ? esc(tugasNote) : '🔒 Belum diterbitkan · hanya admin yang bisa membuka'}</small>
+        <span class="portal-go">${TUGAS.published ? 'Buka Tugas →' : 'Siapkan tugas →'}</span>
+      </a>` : `<div class="portal-card tugas closed" aria-disabled="true">
+        ${kentung('sleep', 122, 'portal-art')}
+        <span class="portal-kicker">SUB-WEB</span><b>Tugas</b>
+        <span class="portal-desc">Daftar tugas tiap mapel dan tenggatnya.</span>
+        <small>🔒 Belum dibuka</small>
+        <span class="portal-go">Sedang disiapkan Tim Akademik</span>
+      </div>`}
     </div>
     ${act.length ? `<section class="home-section"><div class="sec-head"><h2>Tugas terdekat</h2><a class="sec-link" href="?page=tugas">Lihat semua tugas →</a></div><div class="exam-row">${act.slice(0, 12).map(tugasMini).join('')}</div></section>` : ''}
     ${exams.length ? `<section class="home-section"><div class="sec-head"><h2>Jadwal ujian</h2><span class="sec-note">Mid Semester IV</span></div><div class="exam-row">${exams.map(examCard).join('')}</div></section>` : ''}`;
@@ -2384,7 +2399,13 @@ async function subwebRefresh(first = false) {
   const el = document.getElementById('tugasView');
   if (first) el.innerHTML = stateCard('run', 'Sebentar, daftar tugas diambilkan…', '', '', 'is-busy');
   try {
-    const [, mod] = await Promise.all([tugasLoad(!isAdmin), import(new URL('assets/tugas.mjs?v=1', location.href).href)]);
+    await tugasLoad(!isAdmin);
+    if (!TUGAS.published && !isAdmin) { // belum diterbitkan: taruna hanya melihat keterangan ini
+      el.innerHTML = stateCard('sleep', 'Sub-web Tugas belum dibuka', 'Tim Akademik masih menyiapkannya. Sementara itu, materi dan kuis tetap ada di Bahan Pelajaran.',
+        '<a class="btn primary" href="?page=materi">Buka Bahan Pelajaran</a> <button class="btn" type="button" onclick="showLoginModal()">Masuk admin</button>');
+      return;
+    }
+    const mod = await import(new URL('assets/tugas.mjs?v=2', location.href).href);
     mod.renderTugasPage(el, {
       esc, apiPost, toast, kentung, stateCard, askConfirm, openModal, hideModal, TUGAS, tugasLoad, tugasState, tugasDueAt, tugasDays, tugasIsActive, tugasDate, sameMapel, natCmp,
       isAdmin: () => isAdmin, visitor: VISITOR, siteUrl: ON_CAMPUS ? SITE_URL : location.origin + location.pathname,

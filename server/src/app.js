@@ -12,7 +12,7 @@ import { placeFile, kindOf, itemKind, trashItem, diskFree } from './storage.js';
 import { aiEnabled, quizStore, generateQuestions, mergeQuestions, noNewReason, quizModel, QuizAiError, MAX_CHARS, MAX_PER_FILE, generateEssays, mergeEssays, MAX_ESSAYS_PER_FILE } from './ai-quiz.js';
 import { track, stats } from './stats.js';
 import { userSend, userThread, inbox, adminThread, adminReply, adminSetStatus, HelpError } from './messages.js';
-import { listTugas, setDone, saveTugas, deleteTugas, remindTugas, closeTugas, TugasError } from './tugas.js';
+import { listTugas, setDone, saveTugas, deleteTugas, remindTugas, closeTugas, setPublished, TugasError } from './tugas.js';
 import { COOKIE, login, logout, parseCookies, sessionUser, loginBlocked, loginFailed, loginSucceeded, admins } from './auth.js';
 
 export const API_VERSION = 3; // 1–2 = Google Apps Script, 3 = self-hosted server
@@ -291,12 +291,13 @@ export function createApp() {
       const admin = sessionUser(req.headers.cookie);
       try {
         if (action === 'tugasList') return listTugas({ visitor: b.visitor, mark: !!b.mark, admin: !!admin, ip: req.ip });
-        if (action === 'tugasDone') return setDone({ visitor: b.visitor, id: b.id, done: !!b.done, ip: req.ip });
+        if (action === 'tugasDone') return setDone({ visitor: b.visitor, id: b.id, done: !!b.done, ip: req.ip, admin: !!admin });
         if (!admin) throw new HttpError(401, 'Silakan masuk sebagai admin');
         if (action === 'tugasSave') return { id: saveTugas(admin, b) };
         if (action === 'tugasDelete') { deleteTugas(b.id); return {}; }
         if (action === 'tugasRemind') return { count: remindTugas(admin, b.ids, b.note) };
         if (action === 'tugasClose') { closeTugas(admin, b.id, !!b.closed); return {}; }
+        if (action === 'tugasPublish') { setPublished(admin, !!b.on); return {}; } // terbitkan / tutup sub-web Tugas untuk taruna
       } catch (e) { if (e instanceof TugasError) throw bad(e.message); throw e; }
       throw bad('Aksi tidak dikenal: ' + action);
     }

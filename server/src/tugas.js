@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS tugas (
 CREATE TABLE IF NOT EXISTS tugas_log (
   id       INTEGER PRIMARY KEY AUTOINCREMENT,
   tugas_id TEXT NOT NULL,
-  kind     TEXT NOT NULL,                -- diumumkan | diubah | diingatkan | ditutup | dibuka
+  kind     TEXT NOT NULL,                -- dicatat | diumumkan | diubah | diingatkan | ditutup | dibuka
   admin    TEXT NOT NULL,
   note     TEXT NOT NULL DEFAULT '',
   at       TEXT NOT NULL
@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS tugas_log (
 CREATE INDEX IF NOT EXISTS tugas_log_tugas ON tugas_log(tugas_id, id);
 CREATE TABLE IF NOT EXISTS tugas_seen (tugas_id TEXT NOT NULL, visitor TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (tugas_id, visitor));
 CREATE TABLE IF NOT EXISTS tugas_done (tugas_id TEXT NOT NULL, visitor TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (tugas_id, visitor));
+CREATE TABLE IF NOT EXISTS tugas_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `);
 
 export class TugasError extends Error {}
@@ -71,6 +72,19 @@ function fields(b) {
   return { mapel, title, detail: clean(b.detail, 5000), kelas: line(b.kelas, 60), session: line(b.session, 60), given, due, due_time: dueTime,
     submit: line(b.submit, 300), link, dosen: line(b.dosen, 120) };
 }
+// Sub-web Tugas baru terlihat taruna setelah admin menerbitkannya. Bawaan: tertutup (hanya admin yang bisa membuka).
+export function publishState() {
+  const r = db.prepare("SELECT value FROM tugas_meta WHERE key = 'published'").get();
+  try { return r ? JSON.parse(r.value) : { on: false }; } catch { return { on: false }; }
+}
+export function setPublished(admin, on) {
+  on = !!on;
+  if (publishState().on === on) return;
+  db.prepare("INSERT INTO tugas_meta (key, value) VALUES ('published', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+    .run(JSON.stringify({ on, by: admin, at: now() }));
+  // tugas yang dicatat selama sub-web tertutup baru "diumumkan" saat diterbitkan
+  if (on) for (const t of db.prepare("SELECT id FROM tugas WHERE closed = 0 AND id NOT IN (SELECT tugas_id FROM tugas_log WHERE kind = 'diumumkan')").all()) log(t.id, 'diumumkan', admin);
+}
 const log = (id, kind, admin, note = '') => db.prepare('INSERT INTO tugas_log (tugas_id, kind, admin, note, at) VALUES (?, ?, ?, ?, ?)').run(id, kind, admin, line(note, 300), now());
 const get = id => db.prepare('SELECT * FROM tugas WHERE id = ?').get(String(id || ''));
 function need(id) { const t = get(id); if (!t) throw new TugasError('Tugas tidak ditemukan'); return t; }
@@ -78,6 +92,8 @@ function need(id) { const t = get(id); if (!t) throw new TugasError('Tugas tidak
 // ——— Semua orang ———
 // mark: halaman Tugas dibuka oleh perangkat ini → dihitung sebagai "sudah melihat" semua tugas yang masih aktif
 export function listTugas({ visitor, mark = false, admin = false, ip = '' } = {}) {
+  const pub = publishState();
+  if (!pub.on && !admin) return { published: false, today: todayWib(), tugas: [], done: [] }; // belum diterbitkan: taruna tidak mendapat apa pun
   const rows = db.prepare('SELECT * FROM tugas ORDER BY created_at DESC LIMIT 500').all();
   const v = VISITOR_RE.test(String(visitor || '')) ? hashVisitor(visitor) : null;
   if (v && mark && !admin && !limited(ip)) {
@@ -93,12 +109,14 @@ export function listTugas({ visitor, mark = false, admin = false, ip = '' } = {}
     logs.get(l.tugas_id).push({ kind: l.kind, admin: l.admin, note: l.note, at: l.at });
   }
   return {
+    published: pub.on, publishedAt: pub.at || null, publishedBy: pub.by || null,
     today: todayWib(),
     tugas: rows.map(t => {
       const lg = logs.get(t.id) || [];
       const rem = lg.filter(l => l.kind === 'diingatkan');
       return { id: t.id, mapel: t.mapel, title: t.title, detail: t.detail, kelas: t.kelas, session: t.session, given: t.given, due: t.due, dueTime: t.due_time,
         submit: t.submit, link: t.link, dosen: t.dosen, closed: !!t.closed, by: t.created_by, created: t.created_at, updated: t.updated_at,
+        announced: (lg.find(l => l.kind === 'diumumkan') || {}).at || null,
         seen: seen.get(t.id) || 0, done: done.get(t.id) || 0, reminders: rem.length, lastReminder: rem.length ? rem[rem.length - 1].at : null, log: lg.slice(-30) };
     }),
     done: v ? db.prepare('SELECT tugas_id FROM tugas_done WHERE visitor = ?').all(v).map(r => r.tugas_id) : [],
@@ -106,7 +124,8 @@ export function listTugas({ visitor, mark = false, admin = false, ip = '' } = {}
 }
 
 // "Sudah saya kerjakan" per perangkat (tanpa nama)
-export function setDone({ visitor, id, done, ip = '' }) {
+export function setDone({ visitor, id, done, ip = '', admin = false }) {
+  if (!admin && !publishState().on) throw new TugasError('Sub-web Tugas belum dibuka');
   if (!VISITOR_RE.test(String(visitor || ''))) throw new TugasError('Kode perangkat tidak valid — muat ulang halaman');
   if (limited(ip)) throw new TugasError('Terlalu banyak permintaan. Coba lagi sebentar.');
   const t = need(id), v = hashVisitor(visitor);
@@ -129,7 +148,7 @@ export function saveTugas(admin, b) {
   const id = crypto.randomBytes(8).toString('base64url');
   db.prepare(`INSERT INTO tugas (id, mapel, title, detail, kelas, session, given, due, due_time, submit, link, dosen, created_by, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, f.mapel, f.title, f.detail, f.kelas, f.session, f.given, f.due, f.due_time, f.submit, f.link, f.dosen, admin, ts, ts);
-  log(id, 'diumumkan', admin);
+  log(id, publishState().on ? 'diumumkan' : 'dicatat', admin); // selama sub-web tertutup, tugas baru dicatat saja
   return id;
 }
 export function deleteTugas(id) {
@@ -139,6 +158,7 @@ export function deleteTugas(id) {
 }
 // Admin mencatat bahwa tugas diingatkan lagi (mis. setelah menyalin teks pengingat ke grup WhatsApp)
 export function remindTugas(admin, ids, note = '') {
+  if (!publishState().on) throw new TugasError('Terbitkan dulu sub-web Tugas sebelum mengingatkan taruna');
   const list = (Array.isArray(ids) ? ids : [ids]).slice(0, 100).map(get).filter(Boolean);
   if (!list.length) throw new TugasError('Tugas tidak ditemukan');
   for (const t of list) log(t.id, 'diingatkan', admin, note);

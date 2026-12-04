@@ -35,11 +35,28 @@ test('assignments: admin-only writing, public list, reminders logged, per-device
   const saved = await api({ action: 'tugasSave', ...tugas });
   assert.equal(saved.status, 200, JSON.stringify(saved));
   const id = saved.id;
+  // the sub-web starts closed: admins can prepare, cadets get nothing (not even through the API)
+  let asAdmin = await api({ action: 'tugasList', visitor: 'adminDevice123', mark: true });
+  assert.equal(asAdmin.published, false);
+  assert.equal(asAdmin.tugas.length, 1);
+  assert.equal(asAdmin.tugas[0].announced, null);
+  assert.deepEqual(asAdmin.tugas[0].log.map(l => l.kind), ['dicatat']);
+  assert.match((await api({ action: 'tugasRemind', ids: [id] })).error, /Terbitkan dulu/);
+  cookie = '';
+  const closed = await api({ action: 'tugasList', visitor: A, mark: true });
+  assert.deepEqual([closed.published, closed.tugas.length], [false, 0]);
+  assert.match((await api({ action: 'tugasDone', visitor: A, id, done: true })).error, /belum dibuka/);
+  assert.equal((await api({ action: 'tugasPublish', on: true })).status, 401);
+  cookie = login.headers.get('set-cookie').split(';')[0];
+  // publishing announces what was prepared
+  assert.equal((await api({ action: 'tugasPublish', on: true })).status, 200);
   // an admin opening the list is not counted as "seen"
-  const asAdmin = await api({ action: 'tugasList', visitor: 'adminDevice123', mark: true });
+  asAdmin = await api({ action: 'tugasList', visitor: 'adminDevice123', mark: true });
+  assert.equal(asAdmin.published, true);
   assert.equal(asAdmin.tugas[0].seen, 0);
   assert.equal(asAdmin.tugas[0].by, 'akademik');
-  assert.deepEqual(asAdmin.tugas[0].log.map(l => l.kind), ['diumumkan']);
+  assert.ok(asAdmin.tugas[0].announced);
+  assert.deepEqual(asAdmin.tugas[0].log.map(l => l.kind), ['dicatat', 'diumumkan']);
   // reminder + edit of the deadline are logged
   assert.equal((await api({ action: 'tugasRemind', ids: [id], note: 'Grup batalyon' })).count, 1);
   await api({ action: 'tugasSave', id, ...tugas, due: '2026-12-10' });
@@ -54,8 +71,8 @@ test('assignments: admin-only writing, public list, reminders logged, per-device
   assert.equal(t.seen, 2);
   assert.equal(t.due, '2026-12-10');
   assert.equal(t.reminders, 1);
-  assert.deepEqual(t.log.map(x => x.kind), ['diumumkan', 'diingatkan', 'diubah']);
-  assert.equal(t.log[2].note, 'tenggat diubah');
+  assert.deepEqual(t.log.map(x => x.kind), ['dicatat', 'diumumkan', 'diingatkan', 'diubah']);
+  assert.equal(t.log[3].note, 'tenggat diubah');
   // done is per device
   assert.equal((await api({ action: 'tugasDone', visitor: A, id, done: true })).count, 1);
   assert.equal((await api({ action: 'tugasDone', visitor: A, id, done: true })).count, 1);
@@ -69,6 +86,15 @@ test('assignments: admin-only writing, public list, reminders logged, per-device
   cookie = login.headers.get('set-cookie').split(';')[0];
   await api({ action: 'tugasClose', id, closed: true });
   assert.equal((await api({ action: 'tugasList' })).tugas[0].closed, true);
+  // closing the sub-web again hides everything from cadets; a task recorded meanwhile is announced on re-publishing
+  await api({ action: 'tugasPublish', on: false });
+  const id2 = (await api({ action: 'tugasSave', ...tugas, title: 'Tugas kedua' })).id;
+  cookie = '';
+  assert.equal((await api({ action: 'tugasList', visitor: A })).tugas.length, 0);
+  cookie = login.headers.get('set-cookie').split(';')[0];
+  await api({ action: 'tugasPublish', on: true });
+  assert.deepEqual((await api({ action: 'tugasList' })).tugas.find(x => x.id === id2).log.map(l => l.kind), ['dicatat', 'diumumkan']);
+  await api({ action: 'tugasDelete', id: id2 });
   await api({ action: 'tugasDelete', id });
   assert.deepEqual((await api({ action: 'tugasList' })).tugas, []);
   server.close();

@@ -13,7 +13,7 @@ const inMapel = t => !S.mapel || C.sameMapel(t.mapel, S.mapel);
 const dueLong = t => t.due
   ? C.tugasDate(t.due).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + (t.dueTime ? ` pukul ${t.dueTime.replace(':', '.')} WIB` : '')
   : 'menyusul (belum ditentukan)';
-const LOG_LABEL = { diumumkan: 'Diumumkan', diubah: 'Diubah', diingatkan: 'Diingatkan lagi', ditutup: 'Ditutup', dibuka: 'Dibuka lagi' };
+const LOG_LABEL = { dicatat: 'Dicatat (belum diumumkan)', diumumkan: 'Diumumkan ke taruna', diubah: 'Diubah', diingatkan: 'Diingatkan lagi', ditutup: 'Ditutup', dibuka: 'Dibuka lagi' };
 
 export function renderTugasPage(el, ctx) {
   C = ctx; root = el;
@@ -38,7 +38,7 @@ function card(t) {
   const long = t.detail.length > 280 || t.detail.split('\n').length > 5;
   const open = S.open.has(t.id);
   const given = C.tugasDate(t.given).toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' });
-  const proof = [`Diumumkan ${fmtAt(t.created)} oleh Tim Akademik (${esc(t.by)})`,
+  const proof = [t.announced ? `Diumumkan ${fmtAt(t.announced)} oleh Tim Akademik (${esc(t.by)})` : `Dicatat ${fmtAt(t.created)} oleh ${esc(t.by)} · belum diumumkan ke taruna`,
     t.reminders ? `diingatkan lagi ${t.reminders}× (terakhir ${fmtAt(t.lastReminder)})` : '',
     `dibuka ${t.seen} perangkat`, `${t.done} menandai selesai`].filter(Boolean).join(' · ');
   return `<article class="tg-card ${st.key}${done ? ' done' : ''}" id="t-${esc(t.id)}" data-id="${esc(t.id)}">
@@ -60,7 +60,7 @@ function card(t) {
       <div class="tg-actions">
         <button type="button" class="btn small tg-done${done ? ' on' : ''}" data-act="done" aria-pressed="${done}">${done ? '✔ Sudah saya kerjakan' : '☐ Tandai sudah saya kerjakan'}</button>
         ${admin ? `<span class="tg-admin">
-          <button type="button" class="btn small" data-act="remind">🔔 Ingatkan</button>
+          ${C.TUGAS.published ? '<button type="button" class="btn small" data-act="remind">🔔 Ingatkan</button>' : ''}
           <button type="button" class="btn small" data-act="edit">✏️ Ubah</button>
           <button type="button" class="btn small" data-act="close">${t.closed ? '↩ Buka lagi' : '✅ Tutup'}</button>
           <button type="button" class="btn small" data-act="delete">🗑 Hapus</button>
@@ -110,7 +110,14 @@ function render() {
     <p class="tg-foot">Ada tugas yang belum tercantum atau keterangannya salah? <button type="button" class="link-btn" data-help onclick="toggleHelp(true)">Kabari lewat tombol Bantuan</button>. Tanda “sudah saya kerjakan” disimpan per perangkat, tanpa nama.</p>`;
 }
 function adminBar(nActive) {
-  return `<div class="tg-adminbar"><span>🗂 <b>Tim Akademik</b>: catat tugas begitu dosen memberikannya, lalu ingatkan lagi mendekati tenggat. Semua tercatat di riwayat tiap tugas.</span>
+  const T = C.TUGAS;
+  if (!T.published) { // sub-web masih tertutup untuk taruna
+    return `<div class="tg-adminbar tg-unpub"><span>🔒 <b>Sub-web Tugas belum diterbitkan.</b> Taruna belum bisa membuka halaman ini, dan tugas belum tampil di portal maupun Bahan Pelajaran. Siapkan dulu tugasnya, lalu terbitkan.</span>
+      <span class="tg-adminbtns"><button class="btn small" type="button" data-act="new">＋ Catat tugas</button>
+      <button class="btn primary small" type="button" data-act="publish">Terbitkan untuk taruna</button></span></div>`;
+  }
+  return `<div class="tg-adminbar"><span>🗂 <b>Tim Akademik</b>: catat tugas begitu dosen memberikannya, lalu ingatkan lagi mendekati tenggat. Semua tercatat di riwayat tiap tugas.
+      <button type="button" class="link-btn" data-act="unpublish">Tutup sub-web Tugas sementara</button></span>
     <span class="tg-adminbtns"><button class="btn primary small" type="button" data-act="new">＋ Catat tugas</button>
     ${nActive ? `<button class="btn small" type="button" data-act="remind-all">🔔 Ingatkan semua tugas aktif (${nActive})</button>` : ''}</span></div>`;
 }
@@ -135,6 +142,7 @@ function bind() {
     if (act === 'mapel') { S.mapel = b.dataset.mapel; render(); return; }
     if (act === 'more' && t) { S.open.has(id) ? S.open.delete(id) : S.open.add(id); render(); return; }
     if (act === 'print') return printRecap();
+    if (act === 'publish' || act === 'unpublish') return setPublished(act === 'publish');
     if (act === 'done' && t) return toggleDone(t, b);
     if (act === 'new') return openForm(null);
     if (act === 'edit' && t) return openForm(t);
@@ -161,6 +169,17 @@ function bind() {
   document.getElementById('tgMapel').addEventListener('change', autoDosen);
   document.getElementById('tgRemindCopy').addEventListener('click', () => sendRemind('copy'));
   document.getElementById('tgRemindWa').addEventListener('click', () => sendRemind('wa'));
+}
+
+// Terbitkan / tutup sub-web Tugas untuk taruna
+async function setPublished(on) {
+  const n = C.TUGAS.list.filter(C.tugasIsActive).length;
+  const ok = await C.askConfirm(on
+    ? { title: 'Terbitkan sub-web Tugas?', text: `Semua taruna akan bisa membuka halaman Tugas${n ? ` dan melihat ${n} tugas aktif yang sudah dicatat` : ''}. Tugas juga tampil di portal dan di Bahan Pelajaran.`, ok: 'Terbitkan', pose: 'salute' }
+    : { title: 'Tutup sub-web Tugas?', text: 'Taruna tidak bisa lagi membuka halaman Tugas sampai diterbitkan lagi. Catatan tugas dan riwayatnya tidak dihapus.', ok: 'Tutup sementara' });
+  if (!ok) return;
+  try { await C.apiPost('tugasPublish', { on }); await C.tugasLoad(); render(); C.toast(on ? 'Sub-web Tugas sudah terbit untuk taruna' : 'Sub-web Tugas ditutup untuk taruna', 'success'); }
+  catch (err) { C.toast('Gagal: ' + err.message, 'error'); }
 }
 
 async function toggleDone(t, btn) {
@@ -213,7 +232,8 @@ async function saveForm() {
     C.hideModal('tugasModal');
     render();
     const t = C.TUGAS.list.find(x => x.id === id);
-    if (!S.editing && t) { C.toast('Tugas dicatat dan langsung tampil untuk taruna', 'success'); openRemind([t], true); }
+    if (!S.editing && t && C.TUGAS.published) { C.toast('Tugas dicatat dan langsung tampil untuk taruna', 'success'); openRemind([t], true); }
+    else if (!S.editing) C.toast('Tugas disimpan. Belum terlihat taruna sampai sub-web Tugas diterbitkan.', 'success');
     else C.toast('Perubahan disimpan', 'success');
   } catch (err) { F('tgErr').textContent = err.message; }
   finally { btn.disabled = false; }
@@ -284,7 +304,7 @@ function printRecap() {
       const rem = t.log.filter(l => l.kind === 'diingatkan');
       return `<tr><td>${i + 1}</td><td>${esc(t.mapel)}</td><td><b>${esc(t.title)}</b>${t.session ? '<br>' + esc(t.session) : ''}${t.closed ? '<br><i>ditutup</i>' : ''}</td><td>${day(t.given)}</td>
         <td>${t.due ? day(t.due) + (t.dueTime ? '<br>' + esc(t.dueTime.replace(':', '.')) + ' WIB' : '') : 'menyusul'}</td>
-        <td>${fmtAt(t.created)}<br>oleh ${esc(t.by)}</td><td>${rem.length ? rem.length + '×<br>' + rem.map(l => fmtAt(l.at)).join('<br>') : '–'}</td><td>${t.seen}</td><td>${t.done}</td></tr>`;
+        <td>${t.announced ? fmtAt(t.announced) + '<br>oleh ' + esc(t.by) : 'belum diumumkan'}</td><td>${rem.length ? rem.length + '×<br>' + rem.map(l => fmtAt(l.at)).join('<br>') : '–'}</td><td>${t.seen}</td><td>${t.done}</td></tr>`;
     }).join('')}</tbody></table>
     <p class="note">“Dibuka” = jumlah perangkat taruna yang membuka halaman Tugas sejak tugas diumumkan. “Selesai” = jumlah perangkat yang menandai sudah mengerjakan (tanpa nama). Sumber: ${esc(C.siteUrl)}?page=tugas</p>`;
   document.body.classList.add('print-tugas');
