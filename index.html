@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Materi AKPOL — Ruang belajar taruna</title>
+<title>Bahan Pelajaran — Ruang belajar taruna</title>
 <!-- Situs punya mode gelap sendiri: browser (mis. Samsung Internet, Chrome) tidak perlu menggelapkannya otomatis -->
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#7a1f32" media="(prefers-color-scheme: light)">
@@ -492,10 +492,10 @@
   <button class="campus-close" onclick="hideCampusBanner()" aria-label="Tutup">✕</button>
 </div>
 <header>
-  <a class="logo" href="./" aria-label="Materi AKPOL, ke beranda">
+  <a class="logo" href="./" aria-label="Bahan Pelajaran, ke beranda">
     <img class="brand-crest" src="assets/manggala-satya-192.webp" alt="Lambang Manggala Satya" width="56" height="56">
     <span>
-      <span class="logo-title">Materi AKPOL</span>
+      <span class="logo-title">Bahan Pelajaran</span>
       <span class="logo-sub">MANGGALA SATYA</span>
     </span>
   </a>
@@ -669,7 +669,7 @@
       <div class="dz-copy">
         <p class="dz-dest">Upload ke: <b id="dzDest">Semua Materi</b></p>
         <h3>Seret file ke sini, atau ketuk untuk memilih</h3>
-        <p data-srv="PDF, Word, PPT, gambar, video, audio. Tersimpan di server Materi AKPOL.">PDF, Word, PPT, gambar, video, audio. Tersimpan di Google Drive.</p>
+        <p data-srv="PDF, Word, PPT, gambar, video, audio. Tersimpan di server Bahan Pelajaran.">PDF, Word, PPT, gambar, video, audio. Tersimpan di Google Drive.</p>
         <label class="compress-opt" onclick="event.stopPropagation()"><input type="checkbox" class="compress-chk" checked onchange="setCompress(this.checked)"> <span data-srv="⚡ Kompres video di browser dulu — hanya jika internet lambat (server tetap membuat 1080p–360p)">⚡ Kompres video otomatis — upload lebih cepat &amp; diputar lancar</span></label>
         <input type="file" id="fileInput" multiple>
         <div class="progress-wrap" id="progressWrap">
@@ -707,7 +707,7 @@
     <img class="k-sticker footer-kentung" src="assets/kentung/laptop-s.webp" alt="" width="394" height="500" loading="lazy" draggable="false">
     <div class="footer-brand">
       <span class="crest-plate"><img class="brand-crest" src="assets/manggala-satya-192.webp" alt="Lambang Manggala Satya" width="64" height="64" loading="lazy"></span>
-      <div><b>Materi AKPOL</b><span>Manggala Satya · Ruang belajar taruna</span></div>
+      <div><b>Bahan Pelajaran</b><span>Manggala Satya · Ruang belajar taruna</span></div>
     </div>
     <p class="footer-credit">Run and managed by <b>Tim IT MS 60</b><br><button type="button" class="footer-help" onclick="toggleHelp(true)">💬 Butuh bantuan? Chat Tim IT</button></p>
   </div>
@@ -1000,7 +1000,7 @@
 //  - Google Drive lewat Apps Script (GitHub Pages, lihat SETUP.md).
 const SERVER = window.AKPOL_SERVER === true;
 
-// ——— Server Materi AKPOL: alamat internet (Tailscale Funnel) & alamat jaringan kampus ———
+// ——— Server Bahan Pelajaran: alamat internet (Tailscale Funnel) & alamat jaringan kampus ———
 const PUBLIC_URL = typeof window.AKPOL_PUBLIC_URL === 'string' ? window.AKPOL_PUBLIC_URL : '';
 const CAMPUS_URL = typeof window.AKPOL_CAMPUS_URL === 'string' ? window.AKPOL_CAMPUS_URL : 'http://10.4.128.65/';
 const withPath = base => base.replace(/\/?$/, '/') + location.search.replace(/([?&])drive=1(&|$)/, '$1').replace(/[?&]$/, '') + location.hash;
@@ -1046,7 +1046,7 @@ const ON_CAMPUS = (() => {
     if (!ON_CAMPUS) showCampusBanner(campusText, 'Buka versi kampus', CAMPUS_URL);
     return;
   }
-  // GitHub Pages / Railway: pindah ke server Materi AKPOL, tetapi hanya bila server benar-benar menjawab
+  // GitHub Pages / Railway: pindah ke server Bahan Pelajaran, tetapi hanya bila server benar-benar menjawab
   if (!PUBLIC_URL || new URLSearchParams(location.search).get('drive') === '1') {
     showCampusBanner(campusText, 'Buka versi kampus', CAMPUS_URL);
     return;
@@ -1160,14 +1160,14 @@ function mapelPJ(name) { return (MAPEL_PJ[mapelBadge(name)] || []).map(([n, wa])
 // 6281266894988 → 0812-6689-4988
 function fmtPhone(wa) { const d = '0' + wa.slice(2); return d.replace(/^(\d{4})(\d{4})(\d+)$/, '$1-$2-$3'); }
 function waLink(wa, who, mapel) {
-  const text = `Halo ${who}, saya mau tanya soal materi ${mapel} di Materi AKPOL.`;
+  const text = `Halo ${who}, saya mau tanya soal materi ${mapel} di Bahan Pelajaran.`;
   return `https://wa.me/${wa}?text=${encodeURIComponent(text)}`;
 }
 const WA_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.66 15l-1.3 4.76 4.88-1.28A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.18-1.14l-.3-.18-2.9.76.78-2.83-.2-.31A8.2 8.2 0 1 1 12 20.2zm4.5-6.14c-.25-.12-1.46-.72-1.69-.8-.23-.08-.39-.12-.55.12-.16.25-.63.8-.78.96-.14.16-.29.18-.53.06-.25-.12-1.04-.38-1.98-1.22-.73-.65-1.23-1.46-1.37-1.7-.14-.25-.02-.38.11-.5.11-.11.25-.29.37-.43.12-.14.16-.25.25-.41.08-.16.04-.31-.02-.43-.06-.12-.55-1.33-.76-1.82-.2-.48-.4-.41-.55-.42h-.47a.9.9 0 0 0-.65.31c-.23.25-.86.84-.86 2.05s.88 2.38 1 2.54c.12.16 1.73 2.64 4.2 3.7.59.26 1.05.41 1.4.52.59.19 1.13.16 1.55.1.47-.07 1.46-.6 1.66-1.17.2-.58.2-1.07.14-1.17-.06-.1-.22-.16-.47-.29z"/></svg>';
 // ——— Minta bantuan: WhatsApp Tim IT MS 60 ———
 const HELP_CONTACTS = [['Rifaldi', '6282117108415'], ['Arvito Tristan', '6282257039160']];
 function helpMessage(who) {
-  const lines = [`Halo ${who}, saya butuh bantuan di web Materi AKPOL.`, ''];
+  const lines = [`Halo ${who}, saya butuh bantuan di web Bahan Pelajaran.`, ''];
   const vt = document.getElementById('viewerOverlay')?.classList.contains('open') ? document.getElementById('viewerTitle').textContent.trim() : '';
   const qz = !document.getElementById('quizOverlay')?.hidden ? document.getElementById('quizTitle').textContent.trim() : '';
   const page = { files: 'Materi', videos: 'Kursus', upload: 'Upload', admin: 'Materi Admin', stats: 'Statistik' }[currentView] || 'Materi';
@@ -1738,7 +1738,7 @@ function configurePage() {
     document.getElementById('pageTitle').textContent = 'Statistik web';
     document.getElementById('pageSub').textContent = 'Berapa taruna yang membuka web, materi dan video apa yang paling sering dibuka, lewat WiFi kampus atau internet, dan jam berapa paling ramai.';
     document.getElementById('pageKentung').innerHTML = kentung('laptop', 150, 'k-bob');
-    document.title = 'Statistik — Materi AKPOL';
+    document.title = 'Statistik — Bahan Pelajaran';
     return;
   }
   if (isVideo || isUpload) {
@@ -1751,7 +1751,7 @@ function configurePage() {
       ? 'Setiap folder berisi video menjadi satu kursus. Progresmu tersimpan di perangkat ini.'
       : 'Buka folder tujuan, lalu seret file ke kotak upload. ' + (SERVER ? 'Video otomatis dibuatkan versi 1080p–360p.' : 'File tersimpan di Google Drive.');
     document.getElementById('pageKentung').innerHTML = kentung(isVideo ? 'game' : 'laptop', 150, 'k-bob');
-    document.title = (isVideo ? 'Kursus' : ADMIN_SPACE ? 'Materi Admin' : 'Upload materi') + ' — Materi AKPOL';
+    document.title = (isVideo ? 'Kursus' : ADMIN_SPACE ? 'Materi Admin' : 'Upload materi') + ' — Bahan Pelajaran';
   }
 }
 
@@ -4033,13 +4033,13 @@ function openWatch(id, push = true) {
   if (push && location.hash !== h) {
     if (/^#v=/.test(location.hash)) history.replaceState({ v: id }, '', h); else history.pushState({ v: id }, '', h);
   }
-  document.title = vTitle(item) + ' — Materi AKPOL';
+  document.title = vTitle(item) + ' — Bahan Pelajaran';
   $('wBackLabel').textContent = 'Kembali ke ' + (currentView === 'videos' ? 'daftar kursus' : item.folder_id ? folderPathName(item.folder_id).split(' › ').pop() : 'materi');
 
   $('wTitle').textContent = vTitle(item);
   $('pTitle').textContent = vTitle(item);
   $('wFolder').textContent = folderPathName(item.folder_id);
-  $('wDescMeta').innerHTML = `<b>Diupload ${fmtDate(item.created_at)}</b>${item.size ? ' · ' + fmtSize(item.size) : ''} · ${isYoutube(item) ? 'Sumber: YouTube' : SERVER ? 'Disimpan di server Materi AKPOL' : 'Disimpan di Google Drive'}`;
+  $('wDescMeta').innerHTML = `<b>Diupload ${fmtDate(item.created_at)}</b>${item.size ? ' · ' + fmtSize(item.size) : ''} · ${isYoutube(item) ? 'Sumber: YouTube' : SERVER ? 'Disimpan di server Bahan Pelajaran' : 'Disimpan di Google Drive'}`;
   $('wDlLabel').textContent = isYoutube(item) ? 'Buka di YouTube' : 'Download';
   $('wDl').onclick = isYoutube(item) ? () => window.open(item.url, '_blank', 'noopener') : () => downloadItem(item.id);
   $('wAuto').classList.toggle('on', autoplayOn());
@@ -4063,7 +4063,7 @@ function closeWatch(fromPop = false) {
   $('watch').classList.remove('open');
   $('watch').setAttribute('aria-hidden', 'true');
   document.body.style.overflow = '';
-  document.title = currentView === 'videos' ? 'Kursus — Materi AKPOL' : 'Materi AKPOL — Ruang belajar taruna';
+  document.title = currentView === 'videos' ? 'Kursus — Bahan Pelajaran' : 'Bahan Pelajaran — Ruang belajar taruna';
   if (!fromPop) {
     W.deepLink = false;
     // dibuka dari link langsung: tampilkan folder tempat video itu berada
