@@ -66,7 +66,7 @@ const step = async (name, fn) => {
     assert.equal(await pg.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false, 'no horizontal scroll: ' + where);
 
   await step('home: Kentung greets, crest and credit are there, viewers get no admin controls', async () => {
-    await page.goto(BASE + '/');
+    await page.goto(BASE + '/?page=materi');
     await page.waitForSelector('#mapelGrid .mapel-card, #mapelGrid .state-card');
     assert.ok(await page.locator('.hero-panel').isVisible());
     await page.waitForFunction(loaded, '#heroImg');
@@ -160,7 +160,7 @@ const step = async (name, fn) => {
   });
 
   await step('library: mapel card opens the folder, Back returns home, search looks in every folder', async () => {
-    await page.goto(BASE + '/');
+    await page.goto(BASE + '/?page=materi');
     const card = page.locator(`.mapel-card:has(.mapel-name:text-is("${folderName}"))`);
     await card.waitFor();
     assert.match(await card.locator('.mapel-meta').textContent(), /1 video · 4 dokumen/);
@@ -243,7 +243,7 @@ const step = async (name, fn) => {
     const m = await browser.newContext({ ...devices['Pixel 7'] });
     const mp = await m.newPage();
     watchErrors(mp, 'phone');
-    await mp.goto(BASE + '/');
+    await mp.goto(BASE + '/?page=materi');
     await mp.waitForSelector('#mapelGrid .mapel-card');
     await mp.screenshot({ path: path.join(SHOTS, '5-phone.png') });
     await noOverflow(mp, 'home');
@@ -259,7 +259,7 @@ const step = async (name, fn) => {
     const s = await browser.newContext({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true });
     const sp = await s.newPage();
     watchErrors(sp, '320px');
-    await sp.goto(BASE + '/');
+    await sp.goto(BASE + '/?page=materi');
     await sp.waitForSelector('#mapelGrid .mapel-card');
     await noOverflow(sp, 'home at 320 px');
     await sp.goto(BASE + '/?page=courses');
@@ -294,6 +294,49 @@ const step = async (name, fn) => {
     await row(page, 'Modul Hukum.docx').waitFor();
     await page.click('#backBtn');
     await page.waitForSelector(folderTitle(folderName));
+  });
+
+  await step('sub-webs: portal at /, Tugas — an admin records an assignment, a cadet sees it and ticks it off', async () => {
+    await page.goto(BASE + '/');
+    await page.waitForSelector('.portal-card');
+    assert.equal(await page.locator('.portal-card').count(), 2);
+    assert.equal(await page.locator('#subwebBar a[aria-current="page"]').getAttribute('data-sub'), 'portal');
+    await page.click('.portal-card.tugas');
+    await page.click('#tugasView [data-act="new"]');
+    await page.fill('#tgTitle', 'Resume uji e2e');
+    await page.fill('#tgDetail', 'Tulis tangan dua halaman.');
+    await page.fill('#tgDue', new Date(Date.now() + 7 * 3600e3 + 86400e3).toISOString().slice(0, 10)); // besok (WIB)
+    await page.click('#tgSaveBtn');
+    await page.waitForSelector('#tugasRemindModal', { state: 'visible' });
+    assert.match(await page.inputValue('#tgRemindText'), /TUGAS BARU[\s\S]*Resume uji e2e[\s\S]*page=tugas#t=/);
+    await page.click('#tugasRemindModal .modal-footer .btn:has-text("Batal")');
+    await page.waitForSelector('.tg-card:has-text("Resume uji e2e")');
+    await page.screenshot({ path: path.join(SHOTS, '8-tugas.png') });
+
+    const c = await browser.newContext({ ...devices['Pixel 7'] });
+    const cp = await c.newPage();
+    watchErrors(cp, 'tugas (taruna)');
+    await cp.goto(BASE + '/');
+    await cp.waitForSelector('.tugas-mini');
+    await noOverflow(cp, 'portal');
+    assert.equal((await cp.textContent('#subwebTugasCount')).trim(), '1');
+    await cp.click('.tugas-mini');                       // deep link #t=<id> from the portal
+    await cp.waitForSelector('.tg-card.flash');
+    assert.equal(await cp.locator('.tg-admin').count(), 0, 'cadets get no admin buttons');
+    await cp.click('.tg-card [data-act="done"]');
+    await cp.waitForSelector('.tg-card.done');
+    await noOverflow(cp, 'tugas');
+    assert.equal(await cp.locator('#subwebTugasCount').isVisible(), false);
+    await cp.goto(BASE + '/?page=materi');               // the Bahan Pelajaran home lists it too
+    await cp.waitForSelector('#tugasHomeRow .tugas-mini.done');
+    await c.close();
+
+    await page.reload();
+    await page.waitForSelector('.tg-card');
+    assert.match(await page.textContent('.tg-proof summary'), /dibuka 1 perangkat · 1 menandai selesai/);
+    await page.click('.tg-card [data-act="delete"]');
+    await page.click('#confirmOk');
+    await page.waitForSelector('.tg-card', { state: 'detached' });
   });
 
   await step('delete the test folder (recursive) through the confirm dialog, then log out', async () => {

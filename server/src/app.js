@@ -12,6 +12,7 @@ import { placeFile, kindOf, itemKind, trashItem, diskFree } from './storage.js';
 import { aiEnabled, quizStore, generateQuestions, mergeQuestions, noNewReason, quizModel, QuizAiError, MAX_CHARS, MAX_PER_FILE, generateEssays, mergeEssays, MAX_ESSAYS_PER_FILE } from './ai-quiz.js';
 import { track, stats } from './stats.js';
 import { userSend, userThread, inbox, adminThread, adminReply, adminSetStatus, HelpError } from './messages.js';
+import { listTugas, setDone, saveTugas, deleteTugas, remindTugas, closeTugas, TugasError } from './tugas.js';
 import { COOKIE, login, logout, parseCookies, sessionUser, loginBlocked, loginFailed, loginSucceeded, admins } from './auth.js';
 
 export const API_VERSION = 3; // 1–2 = Google Apps Script, 3 = self-hosted server
@@ -283,6 +284,21 @@ export function createApp() {
           ? { thread: userSend({ visitor: b.visitor, name: b.name, body: b.body, context: b.context, ip: req.ip }) }
           : { thread: userThread({ visitor: b.visitor, markRead: !!b.read }) };
       } catch (e) { if (e instanceof HelpError) throw bad(e.message); throw e; }
+    }
+
+    // Sub-web Tugas: semua orang membaca daftar tugas dan menandai "sudah saya kerjakan"; hanya admin yang mencatat tugas
+    if (action.startsWith('tugas')) {
+      const admin = sessionUser(req.headers.cookie);
+      try {
+        if (action === 'tugasList') return listTugas({ visitor: b.visitor, mark: !!b.mark, admin: !!admin, ip: req.ip });
+        if (action === 'tugasDone') return setDone({ visitor: b.visitor, id: b.id, done: !!b.done, ip: req.ip });
+        if (!admin) throw new HttpError(401, 'Silakan masuk sebagai admin');
+        if (action === 'tugasSave') return { id: saveTugas(admin, b) };
+        if (action === 'tugasDelete') { deleteTugas(b.id); return {}; }
+        if (action === 'tugasRemind') return { count: remindTugas(admin, b.ids, b.note) };
+        if (action === 'tugasClose') { closeTugas(admin, b.id, !!b.closed); return {}; }
+      } catch (e) { if (e instanceof TugasError) throw bad(e.message); throw e; }
+      throw bad('Aksi tidak dikenal: ' + action);
     }
 
     // Everything else is admin only

@@ -350,6 +350,7 @@ sudo ./scripts/backup.sh
 | Memperbarui aplikasi | `git pull` lalu `docker compose up -d --build` |
 | Memperbarui tampilan saja | `git pull` (langsung tampil; muat ulang halaman di browser) |
 | Melihat statistik pengunjung | Masuk admin → menu **📊 Statistik** (pengunjung per hari, materi & video terpopuler, kampus/internet, perangkat, jam ramai). Tidak mencatat nama atau IP; kunjungan admin tidak dihitung |
+| Mencatat tugas kuliah (sub-web **Tugas**) | Buka `manggalasatya60.com/?page=tugas` → masuk admin → **＋ Catat tugas** (mapel, instruksi, tenggat). Tugas langsung tampil di portal, beranda Bahan Pelajaran, dan folder mapelnya. **🔔 Ingatkan** menyalin teks untuk grup WhatsApp dan mencatat pengingat di riwayat tugas; **🖨 Rekap** mencetak daftar tugas + riwayat pengingat untuk dosen |
 | Melihat log | `docker compose logs -f` |
 | Restart server | `docker compose restart` |
 | Proses ulang file yang gagal | `docker compose exec app node src/cli.js reprocess --failed` |

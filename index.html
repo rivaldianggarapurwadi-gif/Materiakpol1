@@ -481,7 +481,7 @@
 @media(max-width:700px) { .video-grid { grid-template-columns:1fr; } }
 
 </style>
-<link rel="stylesheet" href="assets/theme.css?v=help-msg-1">
+<link rel="stylesheet" href="assets/theme.css?v=subweb-1">
 </head>
 <body>
 <a class="skip-link" href="#library">Langsung ke materi</a>
@@ -520,6 +520,15 @@
     <button type="button" class="theme-btn" id="themeBtn" onclick="cycleTheme()" aria-label="Ganti tema"></button>
   </nav>
 </header>
+
+<!-- Sub-web: manggalasatya60.com = portal; Bahan Pelajaran dan Tugas adalah sub-web di dalamnya -->
+<nav class="subweb-bar server-only" id="subwebBar" aria-label="Pindah sub-web">
+  <div class="subweb-inner">
+    <a href="./" data-sub="portal">🏠 <span>Beranda</span></a>
+    <a href="?page=materi" data-sub="bahan">📚 <span>Bahan Pelajaran</span></a>
+    <a href="?page=tugas" data-sub="tugas">📝 <span>Tugas</span><i class="subweb-count" id="subwebTugasCount" hidden></i></a>
+  </div>
+</nav>
 
 <!-- Beranda: Kentung menyapa -->
 <section class="hero" id="hero" aria-labelledby="heroTitle">
@@ -560,7 +569,8 @@
     : h >= 18 && h < 22 ? ['study', 'Selamat malam! Waktunya belajar.']
     : ['yawn', 'Sudah larut. Jangan lupa istirahat.'];
   document.getElementById('heroBubble').textContent = mood[1];
-  if (/[?&]page=(courses|upload)\b/.test(location.search)) return; // beranda tidak tampil di halaman ini
+  if (/[?&]page=(?!materi\b)/.test(location.search)) return; // beranda Bahan Pelajaran tidak tampil di halaman ini
+  if (window.AKPOL_SERVER === true && !/[?&](page|f)=/.test(location.search) && !/^#v=/.test(location.hash)) return; // portal
   document.getElementById('heroBustSrc').srcset = 'assets/kentung/' + mood[0] + '.webp';
   document.getElementById('heroImg').src = 'assets/kentung/hello.webp';
 })();
@@ -591,6 +601,10 @@
 
   <!-- Beranda Materi -->
   <div id="homeView" hidden>
+    <section class="home-section" id="tugasHomeSection" hidden aria-labelledby="tugasHomeTitle">
+      <div class="sec-head"><h2 id="tugasHomeTitle">Tugas</h2><a class="sec-link" href="?page=tugas">Lihat semua tugas →</a></div>
+      <div class="exam-row" id="tugasHomeRow"></div>
+    </section>
     <section class="home-section" id="examSection" hidden aria-labelledby="examTitle">
       <div class="sec-head"><h2 id="examTitle">Jadwal ujian</h2><span class="sec-note">Mid Semester IV</span></div>
       <div class="exam-row" id="examRow"></div>
@@ -663,6 +677,7 @@
     </div>
 
     <div class="exam-strip" id="folderExams" hidden></div>
+    <div class="exam-strip" id="folderTugas" hidden></div>
 
     <div class="upload-zone admin-only" id="dropZone" role="button" tabindex="0" aria-label="Pilih file untuk diupload" onkeydown="if(event.target===this && (event.key==='Enter'||event.key===' ')){event.preventDefault();document.getElementById('fileInput').click()}" onclick="document.getElementById('fileInput').click()">
       <span class="dz-kentung" id="dzKentung" aria-hidden="true"></span>
@@ -700,6 +715,8 @@
 
   <div class="video-grid" id="videoGrid" style="display:none"><div class="empty state-card course-empty"><img class="k-sticker k-run" src="assets/kentung/run-s.webp" alt="" width="422" height="510" style="--k:132px" loading="lazy"><h3>Memuat kursus…</h3></div></div>
   <div id="statsView" hidden aria-live="polite"></div>
+  <div id="portalView" hidden></div>
+  <div id="tugasView" hidden></div>
 </main>
 
 <footer class="site-footer">
@@ -729,6 +746,18 @@
 
 <!-- Navigasi bawah (HP) -->
 <nav class="tabbar" aria-label="Navigasi cepat">
+  <a class="tab-link sub-tab server-only" data-sub="portal" href="./">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5"/><path d="M6.5 10v9.5h11V10"/></svg>
+    <span>Beranda</span>
+  </a>
+  <a class="tab-link sub-tab server-only" data-sub="bahan" href="?page=materi">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/></svg>
+    <span>Bahan</span>
+  </a>
+  <a class="tab-link sub-tab server-only" data-sub="tugas" href="?page=tugas">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2.5"/><path d="M9 4.5h6"/><path d="m9 12.5 2 2 4-4.5"/></svg>
+    <span>Tugas</span>
+  </a>
   <a class="tab-link" data-page="files" href="./">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/><line x1="9" y1="8" x2="15.5" y2="8"/></svg>
     <span>Materi</span>
@@ -812,6 +841,61 @@
 </div>
 
 <!-- Login Modal (server sendiri) -->
+<!-- Tugas: form admin (Tim Akademik) dan teks pengingat -->
+<div class="modal-overlay" id="tugasModal" style="display:none" role="dialog" aria-modal="true" aria-labelledby="tugasModalTitle">
+  <div class="modal tugas-modal">
+    <div class="modal-header">
+      <h2 id="tugasModalTitle">Catat tugas</h2>
+      <button class="icon-btn" onclick="hideModal('tugasModal')" aria-label="Tutup"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    </div>
+    <form class="modal-body" id="tugasForm" onsubmit="event.preventDefault()">
+      <div class="tg-form-row">
+        <div><label class="form-label" for="tgMapel">Mapel</label><select class="form-input" id="tgMapel"></select></div>
+        <div><label class="form-label" for="tgSession">Pertemuan <small>(boleh kosong)</small></label><input class="form-input" id="tgSession" maxlength="60" placeholder="mis. Pertemuan 5"></div>
+      </div>
+      <label class="form-label" for="tgTitle">Judul tugas</label>
+      <input class="form-input" id="tgTitle" maxlength="200" placeholder="mis. Resume penanganan TKP">
+      <label class="form-label" for="tgDetail">Instruksi lengkap <small>(apa yang dikerjakan, format, jumlah halaman…)</small></label>
+      <textarea class="form-input" id="tgDetail" rows="5" maxlength="5000" placeholder="Tulis sejelas mungkin, seperti menjelaskan ke teman yang tidak masuk kelas."></textarea>
+      <div class="tg-form-row">
+        <div><label class="form-label" for="tgGiven">Diberikan tanggal</label><input class="form-input" id="tgGiven" type="date"></div>
+        <div><label class="form-label" for="tgDue">Tenggat <small>(kosong = menyusul)</small></label><input class="form-input" id="tgDue" type="date"></div>
+        <div><label class="form-label" for="tgDueTime">Jam <small>(boleh kosong)</small></label><input class="form-input" id="tgDueTime" type="time"></div>
+      </div>
+      <label class="form-label" for="tgSubmit">Dikumpulkan ke / lewat</label>
+      <input class="form-input" id="tgSubmit" maxlength="300" placeholder="mis. ketua kelas, paling lambat sebelum apel malam">
+      <div class="tg-form-row">
+        <div><label class="form-label" for="tgKelas">Untuk</label><input class="form-input" id="tgKelas" maxlength="60" placeholder="Semua kelas"></div>
+        <div><label class="form-label" for="tgDosen">Dosen</label><input class="form-input" id="tgDosen" maxlength="120"></div>
+      </div>
+      <label class="form-label" for="tgLink">Link lampiran <small>(boleh kosong)</small></label>
+      <input class="form-input" id="tgLink" maxlength="500" inputmode="url" placeholder="https://…">
+      <div class="login-err" id="tgErr" role="alert"></div>
+    </form>
+    <div class="modal-footer">
+      <button class="btn" type="button" onclick="hideModal('tugasModal')">Batal</button>
+      <button class="btn primary" type="button" id="tgSaveBtn">Simpan &amp; umumkan</button>
+    </div>
+  </div>
+</div>
+<div class="modal-overlay" id="tugasRemindModal" style="display:none" role="dialog" aria-modal="true" aria-labelledby="tugasRemindTitle">
+  <div class="modal tugas-modal">
+    <div class="modal-header">
+      <h2 id="tugasRemindTitle">Ingatkan lewat WhatsApp</h2>
+      <button class="icon-btn" onclick="hideModal('tugasRemindModal')" aria-label="Tutup"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <p class="modal-hint" id="tgRemindHint"></p>
+      <textarea class="form-input" id="tgRemindText" rows="11"></textarea>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" type="button" onclick="hideModal('tugasRemindModal')">Batal</button>
+      <button class="btn" type="button" id="tgRemindWa">Buka WhatsApp</button>
+      <button class="btn primary" type="button" id="tgRemindCopy">Salin &amp; catat pengingat</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="loginModal" style="display:none" role="dialog" aria-modal="true" aria-labelledby="loginModalTitle">
   <div class="modal has-sticker">
     <img class="k-sticker modal-sticker" src="assets/kentung/salute.webp" srcset="assets/kentung/salute-s.webp 229w, assets/kentung/salute.webp 458w" sizes="128px" alt="" width="458" height="560" loading="lazy" draggable="false">
@@ -1072,7 +1156,14 @@ let viewerCurrentId = null;
 let viewerReturnFocus = null;
 let viewerPreviousOverflow = '';
 const pageName = new URLSearchParams(location.search).get('page');
-let currentView = pageName === 'courses' ? 'videos' : pageName === 'upload' ? 'upload' : pageName === 'admin' && SERVER ? 'admin' : pageName === 'stats' && SERVER ? 'stats' : 'files';
+// Sub-web (hanya di server sendiri): "/" = portal, ?page=materi = Bahan Pelajaran, ?page=tugas = Tugas.
+// Link lama tetap jalan: ?f=<folder> dan #v=<video> langsung membuka Bahan Pelajaran.
+const urlHasFolder = !!new URLSearchParams(location.search).get('f');
+let currentView = pageName === 'courses' ? 'videos' : pageName === 'upload' ? 'upload' : pageName === 'admin' && SERVER ? 'admin' : pageName === 'stats' && SERVER ? 'stats'
+  : pageName === 'tugas' && SERVER ? 'tugas'
+  : SERVER && !pageName && !urlHasFolder && !/^#v=/.test(location.hash) ? 'portal' : 'files';
+const SUBWEB = currentView === 'portal' ? 'portal' : currentView === 'tugas' ? 'tugas' : 'bahan';
+const SITE_URL = 'https://manggalasatya60.com/'; // alamat yang dibagikan ke taruna (bukan alamat IP kampus)
 // Materi Admin (?page=admin): ruang file khusus admin, terpisah dari materi umum; file-nya hanya bisa dibuka dari halaman ini
 const ADMIN_SPACE = currentView === 'admin';
 const isManageView = () => currentView === 'upload' || currentView === 'admin';
@@ -1170,7 +1261,7 @@ function helpContext() {
   const wt = document.getElementById('watch')?.classList.contains('open') && typeof W !== 'undefined' && W.item ? vTitle(W.item) : '';
   const qz = !document.getElementById('quizOverlay')?.hidden ? document.getElementById('quizTitle').textContent.trim() : '';
   return {
-    page: { files: 'Materi', videos: 'Kursus', upload: 'Upload', admin: 'Materi Admin', stats: 'Statistik' }[currentView] || 'Materi',
+    page: { files: 'Materi', videos: 'Kursus', upload: 'Upload', admin: 'Materi Admin', stats: 'Statistik', portal: 'Beranda portal', tugas: 'Tugas' }[currentView] || 'Materi',
     folder: currentPath.length ? currentPath.map(p => p.name).join(' › ') : '',
     file: vt || wt, quiz: qz,
     link: location.href.replace(/[?&]drive=1/, ''),
@@ -1578,6 +1669,7 @@ function setAdmin(on, user) {
   document.body.classList.toggle('is-admin', on);
   if (SERVER) document.getElementById('adminName').textContent = on ? 'Keluar (' + (user || 'admin') + ')' : 'Keluar';
   if (changed && currentView === 'stats') { if (statsBooted) loadStatsPage(); return; }
+  if (currentView === 'portal' || currentView === 'tugas') { if (changed && loaded) subwebRefresh(); return; }
   if (changed && ADMIN_SPACE) { if (!on) allItems = []; else if (loaded) { loadAndRender(); return; } }
   if (changed && loaded) { renderBreadcrumb(); renderStats(); renderFiles(); }
   if (changed && on) checkHealth();
@@ -1678,6 +1770,7 @@ function showStatus(html) {
 
 async function loadAndRender() {
   if (currentView === 'stats') return loadStatsPage();
+  if (currentView === 'portal' || currentView === 'tugas') return loadSubweb();
   if (!apiReady()) {
     showStatus(stateCard('laptop', 'Server belum diatur', 'Isi <code>DRIVE_API_URL</code> di index.html dengan URL Web App Google Apps Script (lihat SETUP.md).'));
     return;
@@ -1690,6 +1783,8 @@ async function loadAndRender() {
     if (f) currentPath = pathTo(f);
     renderBreadcrumb(); renderStats(); renderFiles();
     schedulePoll();
+    if (SERVER && currentView === 'files') tugasLoad().then(() => { renderTugasHome(); renderFolderTugas(); }).catch(() => {}); // tugas aktif di beranda & folder mapel
+    else if (SERVER) tugasLoad().catch(() => {});
     if (!SERVER && serverVersion >= 3) syncFromDrive(false);
     const m = location.hash.match(/^#v=(.+)$/);
     if (m && allItems.some(i => i.id === decodeURIComponent(m[1]))) { W.deepLink = true; openWatch(decodeURIComponent(m[1]), false); }
@@ -1713,6 +1808,7 @@ function folderUrl(id) {
   const u = new URL(location.href);
   u.hash = '';
   if (id) u.searchParams.set('f', id); else u.searchParams.delete('f');
+  if (SERVER && !u.searchParams.get('page')) u.searchParams.set('page', 'materi'); // tanpa "page", alamat ini adalah portal
   return u.pathname + u.search;
 }
 function folderFromUrl() {
@@ -1828,6 +1924,7 @@ function renderStats() {
 // Kepala daftar: judul folder / hasil pencarian, tombol kembali, urutan, tujuan upload
 function renderFolderHead() {
   renderFolderExams();
+  renderFolderTugas();
   const q = searchQuery();
   const cur = currentPath[currentPath.length - 1];
   const gated = isManageView() && !canEdit();
@@ -1864,6 +1961,30 @@ function configurePage() {
   document.querySelectorAll('nav [data-page]').forEach(link => {
     if (link.dataset.page === currentView) link.setAttribute('aria-current', 'page');
   });
+  document.body.dataset.sub = SUBWEB;
+  document.querySelectorAll('[data-sub]').forEach(a => { if (a.dataset.sub === SUBWEB) a.setAttribute('aria-current', 'page'); });
+  if (SERVER) { // "./" sekarang portal; beranda Bahan Pelajaran pindah ke ?page=materi
+    document.querySelectorAll('a[data-page="files"]').forEach(a => { a.href = '?page=materi'; });
+    document.querySelector('header .logo').setAttribute('aria-label', 'Manggala Satya 60, ke beranda portal');
+    if (SUBWEB !== 'bahan') {
+      document.querySelector('.logo-title').textContent = SUBWEB === 'tugas' ? 'Tugas' : 'Manggala Satya';
+      document.querySelector('.logo-sub').textContent = SUBWEB === 'tugas' ? 'MANGGALA SATYA' : 'PORTAL TARUNA · MS 60';
+    }
+  }
+  if (currentView === 'portal' || currentView === 'tugas') {
+    const portal = currentView === 'portal';
+    document.getElementById('listView').hidden = true;
+    document.getElementById(portal ? 'portalView' : 'tugasView').hidden = false;
+    document.getElementById('pageHead').hidden = false;
+    document.getElementById('pageEyebrow').textContent = portal ? 'MANGGALA SATYA 60' : 'TIM AKADEMIK MS 60';
+    document.getElementById('pageTitle').textContent = portal ? document.getElementById('heroBubble').textContent : 'Tugas kuliah';
+    document.getElementById('pageSub').textContent = portal
+      ? 'Pilih ruangnya: Bahan Pelajaran untuk belajar, Tugas untuk tahu apa yang harus dikumpulkan dan kapan.'
+      : 'Semua tugas dari tiap mapel dan tenggatnya, dicatat Tim Akademik. Ketinggalan di kelas atau lupa? Cek di sini, lalu tandai yang sudah dikerjakan.';
+    document.getElementById('pageKentung').innerHTML = kentung(portal ? 'salute' : 'point', 150, 'k-bob');
+    document.title = portal ? 'Manggala Satya 60 — Portal Taruna' : 'Tugas — Manggala Satya 60';
+    return;
+  }
   if (currentView === 'stats') { // dashboard statistik (khusus admin)
     document.getElementById('listView').hidden = true;
     document.getElementById('statsView').hidden = false;
@@ -2123,7 +2244,8 @@ function examCard(e) {
   const d = examDay(e);
   const hasFolder = e.folder_id && allItems.some(i => i.id === e.folder_id);
   const tag = hasFolder ? 'a' : 'div';
-  const link = hasFolder ? ` href="${esc(folderUrl(e.folder_id))}" onclick="return openFolderLink(event,'${e.folder_id}')"` : '';
+  const link = !hasFolder ? '' : currentView === 'files' ? ` href="${esc(folderUrl(e.folder_id))}" onclick="return openFolderLink(event,'${e.folder_id}')"`
+    : ` href="?page=materi&amp;f=${encodeURIComponent(e.folder_id)}"`; // dari portal: pindah halaman
   return `<${tag} class="exam-item ${days === 0 ? 'today' : days <= 3 ? 'soon' : ''}"${link}>
     <span class="exam-date"><b>${d.getDate()}</b><span>${d.toLocaleDateString('id-ID', { month: 'short' }).replace('.', '')}</span></span>
     <span class="exam-text"><b>${esc(e.title)}</b><small>${esc(d.toLocaleDateString('id-ID', { weekday: 'long' }))} · ${esc(e.time)}</small><span class="exam-count">${examCountdown(days)}</span></span>
@@ -2156,6 +2278,124 @@ function renderFolderExams() {
     return `<div class="exam-line ${days === 0 ? 'today' : days <= 3 ? 'soon' : ''}"><span class="exam-count">${examCountdown(days)}</span><b>${esc(e.title)}</b><span>${examWhen(e)}</span>${e.dosen ? `<span class="exam-dosen">${esc(e.dosen)}</span>` : ''}</div>`;
   }).join('');
 }
+// ——— Sub-web Tugas: data dipakai portal, beranda Bahan Pelajaran, folder mapel dan halaman Tugas ———
+const TUGAS = { list: [], done: new Set(), loaded: false };
+async function tugasLoad(mark = false) {
+  if (!SERVER) return;
+  const r = await apiPost('tugasList', { visitor: VISITOR, mark });
+  TUGAS.list = r.tugas; TUGAS.done = new Set(r.done); TUGAS.loaded = true;
+  tugasBadge();
+}
+// Tenggat dihitung dalam WIB; tanpa jam = sampai akhir hari itu
+function tugasDueAt(t) { return t.due ? new Date(`${t.due}T${t.dueTime || '23:59'}:00+07:00`) : null; }
+function tugasDays(t) { // hari kalender (WIB) sampai tenggat: 0 = hari ini, negatif = sudah lewat
+  if (!t.due) return null;
+  const today = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+  return Math.round((Date.parse(t.due + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / DAY);
+}
+function tugasState(t) {
+  if (t.closed) return { key: 'closed', label: 'Ditutup' };
+  const at = tugasDueAt(t);
+  if (!at) return { key: 'nodue', label: 'Tenggat menyusul' };
+  if (at < Date.now()) return { key: 'late', label: 'Lewat tenggat' };
+  const d = tugasDays(t);
+  return d === 0 ? { key: 'today', label: 'Hari ini' } : d === 1 ? { key: 'soon', label: 'Besok' } : { key: d <= 3 ? 'soon' : 'open', label: d + ' hari lagi' };
+}
+const tugasIsActive = t => !t.closed && (!t.due || tugasDueAt(t) >= Date.now());
+function sameMapel(a, b) { const ka = mapelBadge(a), kb = mapelBadge(b); return ka && kb ? ka === kb : String(a).trim().toLowerCase() === String(b).trim().toLowerCase(); }
+// Tugas yang belum lewat tenggat, urut tenggat terdekat (yang tenggatnya menyusul di akhir)
+function tugasActive(mapelName) {
+  return TUGAS.list.filter(t => tugasIsActive(t) && (!mapelName || sameMapel(t.mapel, mapelName)))
+    .sort((a, b) => (a.due ? tugasDueAt(a).getTime() : Infinity) - (b.due ? tugasDueAt(b).getTime() : Infinity) || natCmp(a.title, b.title));
+}
+function tugasDate(ymd) { const [y, m, d] = ymd.split('-').map(Number); return new Date(y, m - 1, d); }
+function tugasBadge() { // jumlah tugas aktif yang belum ditandai selesai di perangkat ini
+  const n = tugasActive().filter(t => !TUGAS.done.has(t.id)).length;
+  const el = document.getElementById('subwebTugasCount');
+  el.hidden = !n; el.textContent = n > 99 ? '99+' : n;
+}
+function tugasMini(t) {
+  const st = tugasState(t), done = TUGAS.done.has(t.id), d = t.due ? tugasDate(t.due) : null;
+  return `<a class="exam-item tugas-mini ${st.key === 'today' ? 'today' : st.key === 'soon' ? 'soon' : ''}${done ? ' done' : ''}" href="?page=tugas#t=${encodeURIComponent(t.id)}">
+    <span class="exam-date">${d ? `<b>${d.getDate()}</b><span>${d.toLocaleDateString('id-ID', { month: 'short' }).replace('.', '')}</span>` : '<b>?</b><span>tgl</span>'}</span>
+    <span class="exam-text"><b>${esc(t.title)}</b><small>${esc(t.mapel)}${t.dueTime ? ' · ' + esc(t.dueTime.replace(':', '.')) : ''}</small><span class="exam-count">${done ? '✔ Sudah kukerjakan' : esc(st.label)}</span></span>
+  </a>`;
+}
+// Beranda Bahan Pelajaran: tugas aktif, satu baris yang bisa digeser
+function renderTugasHome() {
+  const sec = document.getElementById('tugasHomeSection');
+  const list = SERVER && TUGAS.loaded ? tugasActive() : [];
+  sec.hidden = !list.length;
+  if (list.length) document.getElementById('tugasHomeRow').innerHTML = list.slice(0, 12).map(tugasMini).join('');
+}
+// Di dalam folder mapel: tugas aktif mapel itu tampil di atas daftar materi
+function renderFolderTugas() {
+  const el = document.getElementById('folderTugas');
+  const list = SERVER && TUGAS.loaded && currentView === 'files' && currentPath.length && !searchQuery() ? tugasActive(currentPath[0].name) : [];
+  el.hidden = !list.length;
+  el.innerHTML = list.map(t => {
+    const st = tugasState(t), done = TUGAS.done.has(t.id);
+    const when = t.due ? 'Tenggat ' + tugasDate(t.due).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' }) + (t.dueTime ? ' · ' + t.dueTime.replace(':', '.') + ' WIB' : '') : 'Tenggat menyusul';
+    return `<a class="exam-line tugas-line ${st.key === 'today' ? 'today' : st.key === 'soon' ? 'soon' : ''}" href="?page=tugas#t=${encodeURIComponent(t.id)}"><span class="exam-count">${done ? '✔ Sudah' : esc(st.label)}</span><b>📝 Tugas: ${esc(t.title)}</b><span>${esc(when)}</span><span class="exam-dosen">Lihat instruksi →</span></a>`;
+  }).join('');
+}
+
+// ——— Portal (manggalasatya60.com): pintu ke tiap sub-web, plus tugas dan ujian terdekat ———
+function renderPortal() {
+  const mapel = allItems.filter(i => i.is_folder && !i.folder_id).length, files = allItems.filter(i => !i.is_folder).length;
+  const act = tugasActive(), mine = act.filter(t => !TUGAS.done.has(t.id));
+  linkExams();
+  const exams = upcomingExams();
+  const tugasNote = !TUGAS.loaded ? 'Daftar tugas tiap mapel' : !act.length ? 'Tidak ada tugas aktif saat ini'
+    : `${act.length} tugas aktif${mine.length !== act.length ? ` · ${mine.length} belum kamu kerjakan` : ''}${act[0].due ? ' · terdekat: ' + tugasState(act[0]).label.toLowerCase() : ''}`;
+  document.getElementById('portalView').innerHTML = `
+    <div class="portal-grid">
+      <a class="portal-card" href="?page=materi">
+        ${kentung('study', 132, 'portal-art')}
+        <span class="portal-kicker">SUB-WEB</span><b>Bahan Pelajaran</b>
+        <span class="portal-desc">Materi dosen, tentir, video pembelajaran, dan kuis latihan, rapi per mapel.</span>
+        <small>${loaded ? `${mapel} mapel · ${files} file` : 'Materi dan video tiap mapel'}</small>
+        <span class="portal-go">Buka Bahan Pelajaran →</span>
+      </a>
+      <a class="portal-card tugas${mine.length ? ' has-due' : ''}" href="?page=tugas">
+        ${kentung('point', 122, 'portal-art')}
+        <span class="portal-kicker">SUB-WEB</span><b>Tugas</b>
+        <span class="portal-desc">Daftar tugas tiap mapel, instruksi, dan tenggatnya. Dicatat Tim Akademik supaya tidak ada yang ketinggalan.</span>
+        <small>${esc(tugasNote)}</small>
+        <span class="portal-go">Buka Tugas →</span>
+      </a>
+    </div>
+    ${act.length ? `<section class="home-section"><div class="sec-head"><h2>Tugas terdekat</h2><a class="sec-link" href="?page=tugas">Lihat semua tugas →</a></div><div class="exam-row">${act.slice(0, 12).map(tugasMini).join('')}</div></section>` : ''}
+    ${exams.length ? `<section class="home-section"><div class="sec-head"><h2>Jadwal ujian</h2><span class="sec-note">Mid Semester IV</span></div><div class="exam-row">${exams.map(examCard).join('')}</div></section>` : ''}`;
+}
+// Portal & Tugas: muat data (daftar materi hanya untuk angka di portal dan nama mapel di form tugas)
+async function loadSubweb() {
+  try { allItems = await dbSelect(); } catch (e) { /* portal tetap tampil tanpa angka materi */ }
+  loaded = true;
+  await subwebRefresh(true);
+  document.body.classList.remove('is-loading');
+}
+async function subwebRefresh(first = false) {
+  if (currentView === 'portal') {
+    try { await tugasLoad(); } catch (e) { /* kartu tetap tampil */ }
+    renderPortal();
+    return;
+  }
+  const el = document.getElementById('tugasView');
+  if (first) el.innerHTML = stateCard('run', 'Sebentar, daftar tugas diambilkan…', '', '', 'is-busy');
+  try {
+    const [, mod] = await Promise.all([tugasLoad(!isAdmin), import(new URL('assets/tugas.mjs?v=1', location.href).href)]);
+    mod.renderTugasPage(el, {
+      esc, apiPost, toast, kentung, stateCard, askConfirm, openModal, hideModal, TUGAS, tugasLoad, tugasState, tugasDueAt, tugasDays, tugasIsActive, tugasDate, sameMapel, natCmp,
+      isAdmin: () => isAdmin, visitor: VISITOR, siteUrl: ON_CAMPUS ? SITE_URL : location.origin + location.pathname,
+      mapelNames: () => { const m = allItems.filter(i => i.is_folder && !i.folder_id).map(i => i.name).sort(natCmp); return m.length ? m : [...new Set(EXAM_LIST.map(e => e.mapel))]; },
+      dosenFor: name => (EXAM_LIST.find(e => sameMapel(e.mapel, name)) || {}).dosen || '',
+    });
+  } catch (e) {
+    el.innerHTML = stateCard('cry', 'Daftar tugas gagal dimuat', esc(e.message), '<button class="btn primary" onclick="subwebRefresh(true)">Coba lagi</button>');
+  }
+}
+
 // ——— Beranda Materi: lanjutkan belajar, kartu mapel, materi terbaru ———
 function renderHome() {
   const roots = allItems.filter(i => !i.folder_id);
@@ -2171,6 +2411,7 @@ function renderHome() {
   };
   linkExams();
   renderExams();
+  renderTugasHome();
   const cont = continueCards();
   document.getElementById('continueSection').hidden = !cont;
   document.getElementById('continueRow').innerHTML = cont;
