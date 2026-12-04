@@ -481,7 +481,7 @@
 @media(max-width:700px) { .video-grid { grid-template-columns:1fr; } }
 
 </style>
-<link rel="stylesheet" href="assets/theme.css?v=quiz-bank-1">
+<link rel="stylesheet" href="assets/theme.css?v=help-msg-1">
 </head>
 <body>
 <a class="skip-link" href="#library">Langsung ke materi</a>
@@ -709,24 +709,22 @@
       <span class="crest-plate"><img class="brand-crest" src="assets/manggala-satya-192.webp" alt="Lambang Manggala Satya" width="64" height="64" loading="lazy"></span>
       <div><b>Bahan Pelajaran</b><span>Manggala Satya · Ruang belajar taruna</span></div>
     </div>
-    <p class="footer-credit">Run and managed by <b>Tim IT MS 60</b><br><button type="button" class="footer-help" onclick="toggleHelp(true)">💬 Butuh bantuan? Chat Tim IT</button></p>
+    <p class="footer-credit">Run and managed by <b>Tim IT MS 60</b><br><button type="button" class="footer-help" onclick="toggleHelp(true)">💬 Butuh bantuan? Kirim pesan ke Tim IT</button></p>
   </div>
 </footer>
 
-<!-- Minta bantuan: chat WhatsApp Tim IT MS 60 -->
-<button class="help-fab" id="helpFab" type="button" onclick="toggleHelp()" aria-expanded="false" aria-controls="helpPanel" aria-label="Minta bantuan Tim IT">
+<!-- Minta bantuan: pesan ke Tim IT MS 60 langsung di web -->
+<button class="help-fab" id="helpFab" type="button" onclick="toggleHelp()" aria-expanded="false" aria-controls="helpPanel" aria-label="Bantuan: kirim pesan ke Tim IT">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.4 7.6L3 21l1.5-5.2A8.5 8.5 0 1 1 21 12z"/><path d="M9.6 9.6a2.4 2.4 0 1 1 3.3 2.2c-.5.2-.9.7-.9 1.3v.4"/><circle cx="12" cy="16.4" r=".5" fill="currentColor"/></svg>
-  <span>Bantuan</span>
+  <span>Bantuan</span><i class="help-badge" id="helpBadge" hidden></i>
 </button>
 <div class="help-panel" id="helpPanel" role="dialog" aria-modal="false" aria-labelledby="helpTitle" hidden>
   <div class="help-head">
     <img class="k-sticker" src="assets/kentung/laptop-s.webp" alt="" width="58" height="74" draggable="false">
-    <div><b id="helpTitle">Butuh bantuan?</b><span>Chat Tim IT MS 60 lewat WhatsApp</span></div>
+    <div><b id="helpTitle">Butuh bantuan?</b><span id="helpSub">Kirim pesan ke Tim IT MS 60</span></div>
     <button type="button" class="help-x" onclick="toggleHelp(false)" aria-label="Tutup">✕</button>
   </div>
-  <p class="help-text">Materi tidak bisa dibuka, video macet, kuis error, atau bingung cara pakainya? Pilih salah satu kontak:</p>
-  <div class="help-contacts" id="helpContacts"></div>
-  <p class="help-note">Pesan sudah otomatis berisi halaman yang sedang kamu buka. Tinggal tulis masalahnya, lalu kirim. Kalau bisa, sertakan screenshot.</p>
+  <div id="helpBody"></div>
 </div>
 
 <!-- Navigasi bawah (HP) -->
@@ -1164,43 +1162,179 @@ function waLink(wa, who, mapel) {
   return `https://wa.me/${wa}?text=${encodeURIComponent(text)}`;
 }
 const WA_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.66 15l-1.3 4.76 4.88-1.28A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.18-1.14l-.3-.18-2.9.76.78-2.83-.2-.31A8.2 8.2 0 1 1 12 20.2zm4.5-6.14c-.25-.12-1.46-.72-1.69-.8-.23-.08-.39-.12-.55.12-.16.25-.63.8-.78.96-.14.16-.29.18-.53.06-.25-.12-1.04-.38-1.98-1.22-.73-.65-1.23-1.46-1.37-1.7-.14-.25-.02-.38.11-.5.11-.11.25-.29.37-.43.12-.14.16-.25.25-.41.08-.16.04-.31-.02-.43-.06-.12-.55-1.33-.76-1.82-.2-.48-.4-.41-.55-.42h-.47a.9.9 0 0 0-.65.31c-.23.25-.86.84-.86 2.05s.88 2.38 1 2.54c.12.16 1.73 2.64 4.2 3.7.59.26 1.05.41 1.4.52.59.19 1.13.16 1.55.1.47-.07 1.46-.6 1.66-1.17.2-.58.2-1.07.14-1.17-.06-.1-.22-.16-.47-.29z"/></svg>';
-// ——— Minta bantuan: WhatsApp Tim IT MS 60 ———
+// ——— Minta bantuan: pesan ke Tim IT MS 60 langsung di web (server) · WhatsApp (mode Google Drive) ———
 const HELP_CONTACTS = [['Rifaldi', '6282117108415'], ['Arvito Tristan', '6282257039160']];
-function helpMessage(who) {
-  const lines = [`Halo ${who}, saya butuh bantuan di web Bahan Pelajaran.`, ''];
+// Info halaman yang ikut terkirim, supaya Tim IT tahu masalahnya di mana
+function helpContext() {
   const vt = document.getElementById('viewerOverlay')?.classList.contains('open') ? document.getElementById('viewerTitle').textContent.trim() : '';
+  const wt = document.getElementById('watch')?.classList.contains('open') && typeof W !== 'undefined' && W.item ? vTitle(W.item) : '';
   const qz = !document.getElementById('quizOverlay')?.hidden ? document.getElementById('quizTitle').textContent.trim() : '';
-  const page = { files: 'Materi', videos: 'Kursus', upload: 'Upload', admin: 'Materi Admin', stats: 'Statistik' }[currentView] || 'Materi';
-  lines.push(`Halaman: ${page}`);
-  if (currentPath.length) lines.push(`Folder: ${currentPath.map(p => p.name).join(' › ')}`);
-  if (vt) lines.push(`File yang dibuka: ${vt}`);
-  if (qz) lines.push(`Kuis: ${qz}`);
-  const link = location.href.replace(/[?&]drive=1/, '');
-  lines.push(`Link: ${link}`, '', 'Masalah saya: ');
-  return lines.join('\n');
+  return {
+    page: { files: 'Materi', videos: 'Kursus', upload: 'Upload', admin: 'Materi Admin', stats: 'Statistik' }[currentView] || 'Materi',
+    folder: currentPath.length ? currentPath.map(p => p.name).join(' › ') : '',
+    file: vt || wt, quiz: qz,
+    link: location.href.replace(/[?&]drive=1/, ''),
+  };
 }
-function renderHelpContacts() {
-  document.getElementById('helpContacts').innerHTML = HELP_CONTACTS.map(([name, wa]) =>
+const ctxLabel = c => !c ? '' : [c.page, c.folder, c.file, c.quiz && 'Kuis ' + c.quiz].filter(Boolean).join(' › ');
+function helpMessage(who) {
+  const c = helpContext();
+  return [`Halo ${who}, saya butuh bantuan di web Bahan Pelajaran.`, '', `Halaman: ${ctxLabel(c)}`, `Link: ${c.link}`, '', 'Masalah saya: '].join('\n');
+}
+function renderHelpContacts() { // mode Google Drive (tanpa server): kontak WhatsApp
+  document.getElementById('helpSub').textContent = 'Chat Tim IT MS 60 lewat WhatsApp';
+  document.getElementById('helpBody').innerHTML = `<p class="help-text">Materi tidak bisa dibuka, video macet, kuis error, atau bingung cara pakainya? Pilih salah satu kontak:</p>
+    <div class="help-contacts">${HELP_CONTACTS.map(([name, wa]) =>
     `<a class="help-contact" href="https://wa.me/${wa}?text=${encodeURIComponent(helpMessage(name))}" target="_blank" rel="noopener">
       <span class="help-avatar" aria-hidden="true">${esc(name.split(' ').map(w => w[0]).join('').slice(0, 2))}</span>
       <span class="help-who"><b>${esc(name)}</b><small>Tim IT MS 60 · <span class="nowrap">${fmtPhone(wa)}</span></small></span>
       <span class="help-wa">${WA_ICON}<span>Chat</span></span>
-    </a>`).join('');
+    </a>`).join('')}</div>`;
 }
-function toggleHelp(force) {
+const HELP = { thread: null, admin: null, adminId: null, timer: null, badgeTimer: null, sending: false, notified: 0 };
+const helpTime = iso => { const d = new Date(iso); const today = new Date().toDateString() === d.toDateString();
+  return today ? d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }); };
+const helpText = t => esc(t).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+function helpBubbles(msgs, adminView) {
+  return msgs.map(m => {
+    const mine = adminView ? m.from === 'admin' : m.from === 'user';
+    const who = m.from === 'admin' ? 'Tim IT' + (m.admin ? ' · ' + esc(m.admin) : '') : adminView ? 'Taruna' : 'Kamu';
+    return `<div class="help-msg ${mine ? 'mine' : 'theirs'}"><div class="help-bubble">${helpText(m.body)}</div>
+      <small>${who} · ${helpTime(m.at)}${adminView && m.context ? `<br>📎 ${esc(ctxLabel(m.context))}${m.context.link ? ` · <a href="${esc(m.context.link)}" target="_blank" rel="noopener">buka</a>` : ''}` : ''}</small></div>`;
+  }).join('');
+}
+function helpScrollEnd() { const l = document.querySelector('#helpBody .help-msgs'); if (l) l.scrollTop = l.scrollHeight; }
+function helpSetBadge(n) { const b = document.getElementById('helpBadge'); b.hidden = !n; b.textContent = n > 9 ? '9+' : n || ''; }
+
+// Taruna: satu percakapan per perangkat
+function renderHelpUser() {
+  const t = HELP.thread || { messages: [] }, c = helpContext();
+  let name = ''; try { name = localStorage.getItem('akpol_help_name') || ''; } catch (e) {}
+  document.getElementById('helpTitle').textContent = 'Butuh bantuan?';
+  document.getElementById('helpSub').textContent = 'Kirim pesan ke Tim IT MS 60';
+  document.getElementById('helpBody').innerHTML = `
+    ${t.messages.length ? `<div class="help-msgs">${helpBubbles(t.messages, false)}</div>` + (t.status === 'closed' ? '<p class="help-note">✅ Ditandai selesai oleh Tim IT. Kirim pesan lagi bila masih ada masalah.</p>' : '')
+      : '<p class="help-text">Materi tidak bisa dibuka, video macet, kuis error, atau bingung cara pakainya? Tulis di sini. Balasan Tim IT muncul di panel ini.</p>'}
+    <form class="help-form" onsubmit="event.preventDefault(); helpSend()">
+      ${t.messages.length ? '' : `<input class="help-name" id="helpName" maxlength="60" placeholder="Nama (boleh dikosongkan)" value="${esc(name)}" autocomplete="name">`}
+      <textarea id="helpInput" rows="3" maxlength="2000" placeholder="Tulis pesanmu…" required></textarea>
+      <div class="help-send-row"><small title="${esc(c.link)}">📎 ${esc(ctxLabel(c))}</small><button class="btn primary small" type="submit" id="helpSendBtn">Kirim</button></div>
+    </form>`;
+  helpScrollEnd();
+}
+async function helpLoadUser(read) {
+  try { const { thread } = await apiPost('helpThread', { visitor: VISITOR, read }); HELP.thread = thread; helpSetBadge(thread.unread); return thread; }
+  catch (e) { return null; }
+}
+async function helpSend() {
+  const input = document.getElementById('helpInput'), body = input.value.trim();
+  if (!body || HELP.sending) return;
+  const name = document.getElementById('helpName')?.value.trim();
+  if (name !== undefined) try { localStorage.setItem('akpol_help_name', name); } catch (e) {}
+  HELP.sending = true; document.getElementById('helpSendBtn').disabled = true;
+  try {
+    const { thread } = await apiPost('helpSend', { visitor: VISITOR, name: name ?? '', body, context: helpContext() });
+    HELP.thread = thread; renderHelpUser(); toast('Pesan terkirim ke Tim IT', 'success');
+    try { localStorage.setItem('akpol_help_used', '1'); } catch (e) {}
+  } catch (e) { toast('Gagal mengirim: ' + e.message, 'error'); document.getElementById('helpSendBtn').disabled = false; }
+  finally { HELP.sending = false; }
+}
+
+// Admin: kotak masuk dan balasan
+async function renderHelpInbox() {
+  HELP.adminId = null;
+  document.getElementById('helpTitle').textContent = 'Pesan taruna';
+  document.getElementById('helpSub').textContent = 'Kotak masuk · balas langsung di sini';
+  try {
+    const box = await apiPost('helpAdminInbox', {});
+    HELP.admin = box; helpSetBadge(box.unread);
+    if (HELP.adminId) return; // sudah membuka percakapan
+    document.getElementById('helpBody').innerHTML = box.threads.length ? `<div class="help-inbox">${box.threads.map(t => `
+      <button type="button" class="help-thread${t.unread ? ' unread' : ''}${t.status === 'closed' ? ' closed' : ''}" onclick="helpOpenThread('${t.id}')">
+        <span class="help-avatar" aria-hidden="true">${esc((t.name || 'T').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase())}</span>
+        <span class="help-who"><b>${esc(t.name || 'Taruna')}${t.status === 'closed' ? ' <em>selesai</em>' : ''}</b><small>${t.lastFrom === 'admin' ? 'Kamu: ' : ''}${esc((t.last || '').slice(0, 70))}</small></span>
+        <span class="help-when">${helpTime(t.updated)}${t.unread ? '<i></i>' : ''}</span>
+      </button>`).join('')}</div>` : '<p class="help-text">Belum ada pesan dari taruna.</p>';
+  } catch (e) { document.getElementById('helpBody').innerHTML = `<p class="help-text">Gagal memuat pesan: ${esc(e.message)}</p>`; }
+}
+async function helpOpenThread(id, quiet) {
+  HELP.adminId = id;
+  try {
+    const { thread } = await apiPost('helpAdminThread', { id });
+    if (HELP.adminId !== id) return;
+    const keep = document.getElementById('helpReply')?.value || '';
+    document.getElementById('helpSub').textContent = 'Percakapan dengan ' + (thread.name || 'taruna');
+    apiPost('helpAdminInbox', {}).then(b => helpSetBadge(b.unread)).catch(() => {});
+    document.getElementById('helpBody').innerHTML = `
+      <div class="help-thread-head"><button type="button" class="link-btn" onclick="renderHelpInbox()">← Kotak masuk</button>
+        <button type="button" class="link-btn" onclick="helpSetStatus('${id}', ${thread.status !== 'closed'})">${thread.status === 'closed' ? '↩ Buka lagi' : '✅ Tandai selesai'}</button></div>
+      <div class="help-msgs">${helpBubbles(thread.messages, true)}</div>
+      <form class="help-form" onsubmit="event.preventDefault(); helpSendReply('${id}')">
+        <textarea id="helpReply" rows="3" maxlength="2000" placeholder="Tulis balasan…" required>${esc(keep)}</textarea>
+        <div class="help-send-row"><small>Balasan muncul di panel Bantuan taruna</small><button class="btn primary small" type="submit" id="helpSendBtn">Balas</button></div>
+      </form>`;
+    helpScrollEnd();
+    if (!quiet) document.getElementById('helpReply')?.focus({ preventScroll: true });
+  } catch (e) { toast('Gagal membuka pesan: ' + e.message, 'error'); renderHelpInbox(); }
+}
+async function helpSendReply(id) {
+  const ta = document.getElementById('helpReply'), body = ta.value.trim();
+  if (!body || HELP.sending) return;
+  HELP.sending = true; document.getElementById('helpSendBtn').disabled = true;
+  try { await apiPost('helpAdminReply', { id, body }); ta.value = ''; await helpOpenThread(id, true); }
+  catch (e) { toast('Gagal membalas: ' + e.message, 'error'); document.getElementById('helpSendBtn').disabled = false; }
+  finally { HELP.sending = false; }
+}
+async function helpSetStatus(id, closed) {
+  try { await apiPost('helpAdminStatus', { id, closed }); closed ? renderHelpInbox() : helpOpenThread(id, true); } catch (e) { toast(e.message, 'error'); }
+}
+
+// Panel dibuka: muat pesan dan perbarui tiap 15 detik · panel tertutup: cek balasan baru tiap 2 menit (tanda di tombol Bantuan)
+async function helpRefresh() {
+  const panel = document.getElementById('helpPanel');
+  if (!SERVER || panel.hidden) return;
+  if (isAdmin) { if (HELP.adminId) helpOpenThread(HELP.adminId, true); else renderHelpInbox(); }
+  else {
+    const before = HELP.thread?.messages.length || 0;
+    const typing = document.getElementById('helpInput')?.value || '';
+    if (await helpLoadUser(true)) {
+      if ((HELP.thread.messages.length !== before) || !document.querySelector('#helpBody .help-form')) {
+        renderHelpUser();
+        const ta = document.getElementById('helpInput'); if (ta && typing) ta.value = typing;
+      }
+    }
+  }
+}
+async function helpCheckBadge() {
+  if (!SERVER || document.hidden || !document.getElementById('helpPanel').hidden) return;
+  if (isAdmin) { try { const box = await apiPost('helpAdminInbox', {}); helpSetBadge(box.unread); } catch (e) {} return; }
+  let used = null; try { used = localStorage.getItem('akpol_help_used'); } catch (e) {}
+  if (!used) return; // belum pernah mengirim pesan: tidak perlu bertanya ke server
+  const t = await helpLoadUser(false);
+  if (t && t.unread && HELP.notified !== t.messages.length) { HELP.notified = t.messages.length; toast('💬 Tim IT membalas pesanmu — buka tombol Bantuan', 'info'); }
+}
+async function toggleHelp(force) {
   const panel = document.getElementById('helpPanel'), fab = document.getElementById('helpFab');
   const open = force ?? panel.hidden;
-  if (open) renderHelpContacts();
   panel.hidden = !open;
   fab.setAttribute('aria-expanded', String(open));
-  if (open) panel.querySelector('.help-contact')?.focus({ preventScroll: true });
+  clearInterval(HELP.timer);
+  if (!open) return;
+  if (!SERVER) { renderHelpContacts(); panel.querySelector('.help-contact')?.focus({ preventScroll: true }); return; }
+  if (isAdmin) await renderHelpInbox();
+  else {
+    if (!HELP.thread) document.getElementById('helpBody').innerHTML = '<p class="help-text">Memuat…</p>';
+    await helpLoadUser(true); renderHelpUser();
+    document.getElementById('helpInput')?.focus({ preventScroll: true });
+  }
+  HELP.timer = setInterval(() => { if (!document.hidden) helpRefresh(); }, 15000);
 }
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !document.getElementById('helpPanel').hidden) { e.stopImmediatePropagation(); toggleHelp(false); document.getElementById('helpFab').focus(); }
 }, true);
 document.addEventListener('click', e => {
   const panel = document.getElementById('helpPanel');
-  if (!panel.hidden && !e.target.closest('#helpPanel, #helpFab, .footer-help, [data-help]')) toggleHelp(false);
+  if (!panel.hidden && !e.target.closest('#helpPanel, #helpFab, .footer-help, [data-help], .toast-container')) toggleHelp(false);
 });
 
 function pjChips(mapelName) {
@@ -4763,6 +4897,7 @@ if (SERVER) {
 }
 document.querySelectorAll('.compress-chk').forEach(c => c.checked = compressOn());
 loadAndRender();
+if (SERVER) { setTimeout(helpCheckBadge, 4000); setInterval(helpCheckBadge, 120000); }
 if (SERVER && currentView !== 'stats') {
   track('page');
   // "sedang membuka web": kabar singkat tiap 2 menit selama halaman dilihat

@@ -11,6 +11,7 @@ import { db, items, toApi, enqueue, uid, now, ID_RE } from './db.js';
 import { placeFile, kindOf, itemKind, trashItem, diskFree } from './storage.js';
 import { aiEnabled, quizStore, generateQuestions, mergeQuestions, noNewReason, quizModel, QuizAiError, MAX_CHARS, MAX_PER_FILE, generateEssays, mergeEssays, MAX_ESSAYS_PER_FILE } from './ai-quiz.js';
 import { track, stats } from './stats.js';
+import { userSend, userThread, inbox, adminThread, adminReply, adminSetStatus, HelpError } from './messages.js';
 import { COOKIE, login, logout, parseCookies, sessionUser, loginBlocked, loginFailed, loginSucceeded, admins } from './auth.js';
 
 export const API_VERSION = 3; // 1–2 = Google Apps Script, 3 = self-hosted server
@@ -275,7 +276,27 @@ export function createApp() {
       return {};
     }
 
+    // Pesan bantuan dari taruna (kode perangkat menunjukkan percakapan miliknya)
+    if (action === 'helpSend' || action === 'helpThread') {
+      try {
+        return action === 'helpSend'
+          ? { thread: userSend({ visitor: b.visitor, name: b.name, body: b.body, context: b.context, ip: req.ip }) }
+          : { thread: userThread({ visitor: b.visitor, markRead: !!b.read }) };
+      } catch (e) { if (e instanceof HelpError) throw bad(e.message); throw e; }
+    }
+
     // Everything else is admin only
+    if (action.startsWith('helpAdmin')) {
+      const admin = sessionUser(req.headers.cookie);
+      if (!admin) throw new HttpError(401, 'Silakan masuk sebagai admin');
+      try {
+        if (action === 'helpAdminInbox') return inbox();
+        if (action === 'helpAdminThread') return { thread: adminThread(b.id) };
+        if (action === 'helpAdminReply') return { thread: adminReply(b.id, admin, b.body) };
+        if (action === 'helpAdminStatus') return { thread: adminSetStatus(b.id, !!b.closed) };
+      } catch (e) { if (e instanceof HelpError) throw bad(e.message); throw e; }
+      throw bad('Aksi tidak dikenal: ' + action);
+    }
     if (action === 'stats') {
       if (!sessionUser(req.headers.cookie)) throw new HttpError(401, 'Silakan masuk sebagai admin');
       return { stats: { ...stats(), disk: await diskFree() } };
