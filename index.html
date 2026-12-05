@@ -541,7 +541,7 @@
       </picture>
     </button>
     <div class="hero-copy">
-      <p class="bubble" id="heroBubble" aria-live="polite">Halo, Taruna!</p>
+      <p class="bubble" id="heroBubble" aria-live="polite">Halo, Sersan!</p>
       <h1 id="heroTitle">Mau belajar <em>apa</em> hari ini?</h1>
       <p class="hero-sub">Materi dan video pembelajaran, rapi per mapel. Pilih, buka, belajar.</p>
       <a class="hero-exam" id="heroExam" href="#examSection" onclick="return jumpTo('examSection')" hidden></a>
@@ -562,12 +562,12 @@
 // layar lebar memakai Kentung berdiri, HP memakai pose setengah badan sesuai sapaan.
 (function () {
   var h = new Date().getHours();
-  var mood = h >= 4 && h < 11 ? ['salute', 'Selamat pagi, Taruna!']
-    : h === 12 ? ['eat', 'Selamat siang! Sudah makan?']
-    : h >= 11 && h < 15 ? ['thumbs', 'Selamat siang, Taruna!']
-    : h >= 15 && h < 18 ? ['fight', 'Selamat sore! Tetap semangat.']
-    : h >= 18 && h < 22 ? ['study', 'Selamat malam! Waktunya belajar.']
-    : ['yawn', 'Sudah larut. Jangan lupa istirahat.'];
+  var mood = h >= 4 && h < 11 ? ['salute', 'Selamat pagi, Sersan!']
+    : h === 12 ? ['eat', 'Selamat siang, Sersan! Sudah makan?']
+    : h >= 11 && h < 15 ? ['thumbs', 'Selamat siang, Sersan!']
+    : h >= 15 && h < 18 ? ['fight', 'Selamat sore, Sersan! Tetap semangat.']
+    : h >= 18 && h < 22 ? ['study', 'Selamat malam, Sersan! Waktunya belajar.']
+    : ['yawn', 'Sudah larut, Sersan. Jangan lupa istirahat.'];
   document.getElementById('heroBubble').textContent = mood[1];
   if (/[?&]page=(?!materi\b)/.test(location.search)) return; // beranda Bahan Pelajaran tidak tampil di halaman ini
   if (window.AKPOL_SERVER === true && !/[?&](page|f)=/.test(location.search) && !/^#v=/.test(location.hash)) return; // portal
@@ -3475,7 +3475,7 @@ function quizResult() {
   const key = 'akpol_quiz_best_' + QUIZ.folder.id;
   const best = Math.max(pct, store(key, 0));
   storeSet(key, best);
-  const [pose, title] = pct >= 80 ? ['laugh', 'Mantap, Taruna!'] : pct >= 60 ? ['thumbs', 'Bagus, tinggal sedikit lagi!'] : ['think', 'Ayo pelajari lagi materinya!'];
+  const [pose, title] = pct >= 80 ? ['laugh', 'Mantap, Sersan!'] : pct >= 60 ? ['thumbs', 'Bagus, tinggal sedikit lagi!'] : ['think', 'Ayo pelajari lagi materinya!'];
   quizShow(`<div class="quiz-result">
       ${kentung(pose, 130, 'k-pop')}
       <h3>${title}</h3>
