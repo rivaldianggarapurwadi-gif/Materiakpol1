@@ -481,7 +481,7 @@
 @media(max-width:700px) { .video-grid { grid-template-columns:1fr; } }
 
 </style>
-<link rel="stylesheet" href="assets/theme.css?v=subweb-2">
+<link rel="stylesheet" href="assets/theme.css?v=folderhead-1">
 </head>
 <body>
 <a class="skip-link" href="#library">Langsung ke materi</a>
@@ -668,10 +668,12 @@
         <div class="folder-pj" id="folderPJ" hidden></div>
         <div class="stats-bar" id="statsBar"></div>
       </div>
-      <button class="btn small gold quiz-btn" id="quizBtn" type="button" hidden onclick="startQuiz()" title="Kuis dari materi di folder ini">📝 Kuis</button>
-      <div class="sort-toggle" id="sortToggle" role="group" aria-label="Urutkan">
-        <button type="button" data-sort="name" onclick="setSort('name')">A–Z</button>
-        <button type="button" data-sort="new" onclick="setSort('new')">Terbaru</button>
+      <div class="fh-tools">
+        <button class="btn small gold quiz-btn" id="quizBtn" type="button" hidden onclick="startQuiz()" title="Kuis dari materi di folder ini">📝 Kuis</button>
+        <div class="sort-toggle" id="sortToggle" role="group" aria-label="Urutkan">
+          <button type="button" data-sort="name" onclick="setSort('name')">A–Z</button>
+          <button type="button" data-sort="new" onclick="setSort('new')">Terbaru</button>
+        </div>
       </div>
       <span class="fh-kentung" id="folderKentung" aria-hidden="true"></span>
     </div>

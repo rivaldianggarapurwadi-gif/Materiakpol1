@@ -1631,3 +1631,34 @@ a[data-sub="tugas"][hidden] { display: none !important; }
 .portal-card.closed small { background: var(--card); color: var(--ink-2); }
 .tg-adminbar.tg-unpub { background: var(--maroon-soft); }
 .tg-adminbar .link-btn { margin-left: 0; font-size: 12.5px; }
+
+/* ── Kepala folder: tombol Kuis + urutan dalam satu kelompok; HP disusun per baris ── */
+.fh-tools { display: flex; flex-shrink: 0; align-items: center; gap: 10px; }
+.fh-tools .quiz-btn[hidden] { display: none; }
+.folder-pj { max-width: 100%; }
+.pj-chip { max-width: 100%; }
+@media (max-width: 720px) {
+  .folder-head {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr) auto;
+    grid-template-areas: "back crumb art" "title title title" "pj pj pj" "stats stats stats" "tools tools tools";
+    align-items: center;
+    gap: 10px 12px;
+    padding: 14px;
+  }
+  .folder-head .fh-main { display: contents; }
+  .folder-head.has-kentung .fh-main { padding-right: 0; }
+  .folder-head .back-btn { grid-area: back; }
+  .folder-head .breadcrumb { grid-area: crumb; align-self: center; margin: 0; }
+  .folder-head .breadcrumb:empty { display: none; }
+  .folder-head h2 { grid-area: title; margin: 0; }
+  .folder-head .folder-pj { grid-area: pj; margin: 0; }
+  .folder-head .stats-bar { grid-area: stats; margin: 0; }
+  .folder-head .fh-tools { grid-area: tools; }
+  .folder-head .fh-tools .sort-toggle { flex: 1 1 auto; flex-basis: auto; }
+  .folder-head .fh-kentung { grid-area: art; position: static; justify-self: end; }
+  .folder-head .fh-kentung .k-sticker { margin: -4px 0; --k: 58px !important; transform: rotate(4deg); }
+  /* lokasi folder: nama folder ini sudah jadi judul besar, jadi tidak diulang */
+  .folder-head .breadcrumb-item.active, .folder-head .breadcrumb-sep:has(+ .breadcrumb-item.active) { display: none; }
+  .folder-head .breadcrumb-item { font-size: 13px; }
+}
