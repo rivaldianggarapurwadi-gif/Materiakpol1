@@ -12,6 +12,7 @@ const HELP = `Materi AKPOL — perintah admin
   add-admin <nama>          Buat admin baru (atau ganti kata sandi admin yang sudah ada)
   remove-admin <nama>       Hapus admin
   list-admins               Daftar admin
+  logout-all                Keluarkan semua admin dari semua perangkat (harus masuk lagi)
   backup [file]             Salin database ke file (bawaan: data/backups/akpol-<tanggal>.sqlite)
   reprocess <id|--failed|--missing|--all-videos>
                             Proses ulang file (gagal / hasil proses hilang setelah pemulihan / semua video)
@@ -63,6 +64,11 @@ async function main([cmd, ...args]) {
       if (!args[0]) throw new Error('Pakai: remove-admin <nama>');
       console.log(admins.remove(args[0]) ? `Admin "${args[0]}" dihapus.` : `Admin "${args[0]}" tidak ada.`);
       break;
+    case 'logout-all': {
+      const { logoutAll } = await import('./auth.js');
+      console.log(`${logoutAll()} sesi admin dihapus. Semua admin harus masuk lagi.`);
+      break;
+    }
     case 'list-admins': {
       const list = admins.list();
       console.log(list.length ? list.map(a => `${a.username}  (dibuat ${a.created_at.slice(0, 10)})`).join('\n') : 'Belum ada admin.');

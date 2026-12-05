@@ -55,6 +55,10 @@ export function login(username, password) {
   return { token, username: row.username, expires };
 }
 
+// Semua admin keluar di semua perangkat (mis. bila kata sandi bocor). Mengembalikan jumlah sesi yang dihapus.
+export function logoutAll() {
+  return db.prepare('DELETE FROM sessions').run().changes;
+}
 export function logout(token) {
   if (token) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash(token));
 }
