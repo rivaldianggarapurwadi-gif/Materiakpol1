@@ -102,6 +102,8 @@ const step = async (name, fn) => { process.stdout.write(`• ${name} ... `); awa
     await page.click('#viewerCloseBtn');
     await page.click('#fileListBody .file-name:text-is("Hukum Acara Pidana.pdf")');
     assert.match(await page.getAttribute('#viewerBody iframe', 'src'), /drive\.google\.com\/file\/d\/D-a2\/preview/);
+    assert.equal(await page.getAttribute('#viewerNewTab', 'href'), 'https://drive.google.com/file/d/D-a2/view');
+    assert.equal(await page.getAttribute('#viewerNewTab', 'target'), '_blank');
     await page.click('#viewerCloseBtn');
     await page.goBack();
     await page.waitForSelector('#mapelGrid .mapel-card');

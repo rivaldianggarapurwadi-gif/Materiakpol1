@@ -1019,6 +1019,7 @@
             <div><b>Manggala Satya</b><span id="wFolder"></span></div>
           </div>
           <button class="w-pill" onclick="shareVideo()"><svg viewBox="0 0 24 24"><path d="M15 5.63 20.66 12 15 18.37V14h-1c-3.96 0-7.14 1-9.75 3.09 1.84-4.07 5.11-6.4 9.89-7.1l.86-.13V5.63M14 3v6C6.22 10.13 3.11 15.33 2 21c2.78-3.97 6.44-6 12-6v6l8-9-8-9z"/></svg>Bagikan</button>
+          <a class="w-pill" id="wNewTab" target="_blank" rel="noopener">Buka di tab baru</a>
           <button class="w-pill" id="wDl"><svg viewBox="0 0 24 24"><path d="M17 18v1H6v-1h11zm-.5-6.6-.7-.7-3.8 3.7V4h-1v10.4l-3.8-3.8-.7.7 5 5 5-4.9z"/></svg><span id="wDlLabel">Download</span></button>
         </div>
         <div class="watch-desc" id="wDesc">
@@ -1065,6 +1066,10 @@
     <div class="viewer-title" id="viewerTitle"></div>
     <div class="viewer-type-badge" id="viewerBadge"></div>
     <div class="viewer-acts">
+      <a class="btn ghost" id="viewerNewTab" target="_blank" rel="noopener noreferrer" aria-label="Buka di tab baru" title="Buka di tab baru" hidden>
+        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 5h6v6M19 5l-9 9M19 13v6H5V5h6"/></svg>
+        <span>Buka di tab baru</span>
+      </a>
       <button class="btn ghost" id="viewerDlBtn" aria-label="Download materi">
         <svg id="viewerDlIcon" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="8 17 12 21 16 17"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.88 18.09A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.09"/></svg>
         <span id="viewerDlLabel">Download</span>
@@ -2857,6 +2862,7 @@ function blobToBase64(blob) {
   });
 }
 
+function driveViewUrl(item) { return 'https://drive.google.com/file/d/' + encodeURIComponent(item.drive_id) + '/view'; }
 function previewUrl(item) { return `https://drive.google.com/file/d/${item.drive_id}/preview`; }
 function downloadUrl(item) { return SERVER ? item.src + '?dl=1' : `https://drive.google.com/uc?export=download&id=${item.drive_id}`; }
 
@@ -2965,6 +2971,15 @@ function openViewer(id) {
   badge.className = 'viewer-type-badge ' + (badgeMap[ft]||'vbadge-other');
   badge.textContent = labelMap[ft] || ext.toUpperCase();
 
+  const newTab = document.getElementById('viewerNewTab');
+  let newTabUrl = '';
+  if (SERVER && ft === 'office') newTabUrl = item.preview;
+  else if (SERVER && ['pdf', 'img', 'aud', 'txt'].includes(ft)) newTabUrl = item.src;
+  else if (!SERVER && ft !== 'office') newTabUrl = driveViewUrl(item);
+  newTab.hidden = !newTabUrl;
+  if (newTabUrl) newTab.href = newTabUrl;
+  else newTab.removeAttribute('href');
+
   // Download button
   document.getElementById('viewerDlBtn').onclick = () => downloadItem(id);
 
@@ -2995,7 +3010,7 @@ function openViewer(id) {
     description.textContent = 'Buka ' + (presentation ? 'presentasi' : 'dokumen') + ' di tab baru untuk melihat seluruh halaman. Tab materi ini tetap tersedia.';
     const open = document.createElement('a');
     open.className = 'btn primary';
-    open.href = 'https://drive.google.com/file/d/' + encodeURIComponent(item.drive_id) + '/view';
+    open.href = driveViewUrl(item);
     open.target = '_blank';
     open.rel = 'noopener noreferrer';
     open.textContent = presentation ? 'Buka presentasi di tab baru' : 'Buka dokumen di tab baru';
@@ -4438,6 +4453,7 @@ function openWatch(id, push = true) {
   $('pTitle').textContent = vTitle(item);
   $('wFolder').textContent = folderPathName(item.folder_id);
   $('wDescMeta').innerHTML = `<b>Diupload ${fmtDate(item.created_at)}</b>${item.size ? ' · ' + fmtSize(item.size) : ''} · ${isYoutube(item) ? 'Sumber: YouTube' : SERVER ? 'Disimpan di server Bahan Pelajaran' : 'Disimpan di Google Drive'}`;
+  $('wNewTab').href = location.pathname + (ADMIN_SPACE ? '?page=admin' : '?page=courses') + h;
   $('wDlLabel').textContent = isYoutube(item) ? 'Buka di YouTube' : 'Download';
   $('wDl').onclick = isYoutube(item) ? () => window.open(item.url, '_blank', 'noopener') : () => downloadItem(item.id);
   $('wAuto').classList.toggle('on', autoplayOn());
