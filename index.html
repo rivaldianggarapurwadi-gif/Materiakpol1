@@ -481,7 +481,7 @@
 @media(max-width:700px) { .video-grid { grid-template-columns:1fr; } }
 
 </style>
-<link rel="stylesheet" href="assets/theme.css?v=folderhead-1">
+<link rel="stylesheet" href="assets/theme.css?v=folderhead-2">
 </head>
 <body>
 <a class="skip-link" href="#library">Langsung ke materi</a>
@@ -670,6 +670,7 @@
       </div>
       <div class="fh-tools">
         <button class="btn small gold quiz-btn" id="quizBtn" type="button" hidden onclick="startQuiz()" title="Kuis dari materi di folder ini">📝 Kuis</button>
+        <button class="btn small gold quiz-btn" id="tentirQuizBtn" type="button" hidden onclick="startQuiz({ tentir: true })" title="Kuis dari folder TENTIR PDF dan TENTIR PPT">Kuis Tentir</button>
         <div class="sort-toggle" id="sortToggle" role="group" aria-label="Urutkan">
           <button type="button" data-sort="name" onclick="setSort('name')">A–Z</button>
           <button type="button" data-sort="new" onclick="setSort('new')">Terbaru</button>
@@ -1941,6 +1942,8 @@ function renderFolderHead() {
   document.getElementById('breadcrumb').hidden = !!q || !cur;
   document.getElementById('sortToggle').hidden = !!q;
   document.getElementById('quizBtn').hidden = !(SERVER && !ADMIN_SPACE && cur && !q && (quizSources(cur.id).length || quizBankSlug(cur)));
+  const mapel = currentPath[0];
+  document.getElementById('tentirQuizBtn').hidden = !(SERVER && !ADMIN_SPACE && mapel && !q && quizSources(mapel.id, { tentir: true }).length);
   document.querySelectorAll('#sortToggle button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sort === sortMode())));
   document.getElementById('folderKentung').innerHTML = q ? kentung('think', 88) : cur ? mapelArt(currentPath[0].name, 96) : '';
   const pj = !q && cur ? mapelPJ(currentPath[0].name) : [];
@@ -3143,17 +3146,22 @@ function quizFileUrl(it) {
   if ((ext === 'txt' || ext === 'md') && it.src) return it.src;
   return '';
 }
-function quizSources(folderId) {
+function isTentirFolder(name) {
+  return /^tentir\s+(pdf|ppt)$/i.test(name.trim());
+}
+function quizSources(folderId, { tentir = false } = {}) {
   const out = [], seen = new Set();
-  const walk = (fid, depth) => {
+  const walk = (fid, depth, inTentir) => {
     for (const c of allItems) {
       if ((c.folder_id || null) !== fid || seen.has(c.id)) continue;
       seen.add(c.id);
       // blangko / formulir kosong tidak berisi materi → tidak perlu diunduh
-      if (c.is_folder) { if (depth < 12) walk(c.id, depth + 1); } else if (quizFileUrl(c) && !/\b(blangko|blanko|formulir)\b/i.test(c.name)) out.push(c);
+      if (c.is_folder) {
+        if (depth < 12) walk(c.id, depth + 1, inTentir || isTentirFolder(c.name));
+      } else if (inTentir && quizFileUrl(c) && !/\b(blangko|blanko|formulir)\b/i.test(c.name)) out.push(c);
     }
   };
-  walk(folderId, 0);
+  walk(folderId, 0, !tentir);
   return out.slice(0, 40);
 }
 // Teks satu halaman PDF. page.getTextContent() memakai `for await` pada ReadableStream, yang tidak didukung
@@ -3204,20 +3212,26 @@ function quizInside(itemId, folderId) {
 }
 // Soal AI yang boleh dipakai di folder ini: file memang di dalam folder, dan menurut AI isinya cocok dengan mapelnya
 function quizSetAi(files) {
+  if (QUIZ.tentir) {
+    const ids = new Set(quizFiles().map(f => f.id));
+    QUIZ.ai = (files || []).filter(f => ids.has(f.id));
+    return;
+  }
   QUIZ.ai = (files || []).filter(f => QUIZ.folder && quizInside(f.id, QUIZ.folder.id) && (!QUIZ.onlyFile || f.id === QUIZ.onlyFile));
 }
 const quizAiUsable = () => QUIZ.ai.filter(f => f.subjectOk !== false);
 const quizAiCount = () => quizAiUsable().reduce((n, f) => n + f.questions.length, 0);
 // file yang dipakai kuis: semua file di folder, atau satu file saja (latihan dari pembaca PDF)
-const quizFiles = () => quizSources(QUIZ.folder.id).filter(f => !QUIZ.onlyFile || f.id === QUIZ.onlyFile);
+const quizFiles = () => quizSources(QUIZ.folder.id, { tentir: QUIZ.tentir }).filter(f => !QUIZ.onlyFile || f.id === QUIZ.onlyFile);
 const quizAiMissing = () => QUIZ.folder ? quizFiles().filter(f => !QUIZ.ai.some(a => a.id === f.id)) : [];
 // opts.fileId: kuis hanya dari satu file (tombol "Latihan" di pembaca PDF)
 async function startQuiz(opts = {}) {
-  const cur = opts.folder || (currentPath.length ? currentPath[currentPath.length - 1] : null);
+  const cur = opts.folder || currentPath[opts.tentir ? 0 : currentPath.length - 1];
   if (!cur || QUIZ.busy) return;
   QUIZ.folder = cur; QUIZ.docs = null; QUIZ.busy = true;
   QUIZ.onlyFile = opts.fileId || null;
-  document.getElementById('quizTitle').textContent = opts.title || cur.name;
+  QUIZ.tentir = !!opts.tentir;
+  document.getElementById('quizTitle').textContent = opts.title || (QUIZ.tentir ? `Kuis Tentir · ${cur.name}` : cur.name);
   const ov = document.getElementById('quizOverlay');
   ov.hidden = false;
   document.body.style.overflow = 'hidden';
@@ -3227,7 +3241,7 @@ async function startQuiz(opts = {}) {
     const ai = await quizAiFetch(cur.id);
     if (token !== QUIZ.token || QUIZ.folder !== cur) return; // kuis folder lain sudah dibuka
     QUIZ.aiOn = !!ai.ai; quizSetAi(ai.files);
-    QUIZ.bank = opts.fileId ? null : await quizLoadBank(cur); // kuis satu file: tanpa bank soal mapel
+    QUIZ.bank = QUIZ.onlyFile || QUIZ.tentir ? null : await quizLoadBank(cur);
     // Soal AI sudah cukup → tidak perlu membaca semua PDF (jauh lebih cepat, terutama di HP)
     QUIZ.mode = quizModeSaved();
     quizModeTabs();

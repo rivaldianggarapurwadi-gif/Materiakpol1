@@ -1654,7 +1654,7 @@ a[data-sub="tugas"][hidden] { display: none !important; }
   .folder-head h2 { grid-area: title; margin: 0; }
   .folder-head .folder-pj { grid-area: pj; margin: 0; }
   .folder-head .stats-bar { grid-area: stats; margin: 0; }
-  .folder-head .fh-tools { grid-area: tools; }
+  .folder-head .fh-tools { grid-area: tools; flex-wrap: wrap; }
   .folder-head .fh-tools .sort-toggle { flex: 1 1 auto; flex-basis: auto; }
   .folder-head .fh-kentung { grid-area: art; position: static; justify-self: end; }
   .folder-head .fh-kentung .k-sticker { margin: -4px 0; --k: 58px !important; transform: rotate(4deg); }
