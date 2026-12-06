@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { config } from './config.js';
+import { bucketEnabled, deleteObject, deletePrefix, objectKeys, objectSize, trashOriginal, uploadObject } from './bucket.js';
 
 for (const d of [config.mediaDir, config.uploadDir, config.trashDir, config.backupDir,
   ...['files', 'hls', 'thumbs', 'previews'].map(s => path.join(config.mediaDir, s))]) {
@@ -65,6 +66,10 @@ export const itemKind = it => kindOf(it.file ? path.posix.basename(it.file) : it
 // Move a finished file into media/files/<id>/<name>; returns the path relative to media/.
 export async function placeFile(srcPath, id, name, mime) {
   const rel = path.posix.join('files', id, fileNameFor(name, mime));
+  if (bucketEnabled) {
+    await uploadObject(rel, srcPath);
+    return rel;
+  }
   const dest = mediaPath(rel);
   await fsp.mkdir(path.dirname(dest), { recursive: true });
   try { await fsp.rename(srcPath, dest); }
@@ -89,7 +94,14 @@ export function itemPaths(id) {
 
 // Deleted items go to trash/<timestamp>-<id>/ and are purged after TRASH_DAYS (like Google Drive's trash).
 // Only the original file is kept; generated media can be rebuilt.
-export async function trashItem(id) {
+export async function trashItem(id, file) {
+  if (bucketEnabled) {
+    await deletePrefix(`hls/${id}/`);
+    await deleteObject(`thumbs/${id}.jpg`);
+    await deleteObject(`previews/${id}.pdf`);
+    if (file) await trashOriginal(file, id);
+    return;
+  }
   const orig = path.join(config.mediaDir, 'files', id);
   if (fs.existsSync(orig)) {
     const dest = path.join(config.trashDir, `${Date.now()}-${id}`);
@@ -104,11 +116,23 @@ export async function trashItem(id) {
 export async function purgeTrash(days = config.trashDays) {
   const cutoff = Date.now() - days * 86400000;
   let removed = 0;
+  if (bucketEnabled) {
+    for await (const key of objectKeys('trash/')) {
+      const timestamp = Number(key.split('/')[1]?.split('-')[0]);
+      if (timestamp && timestamp < cutoff) { await deleteObject(key); removed++; }
+    }
+    return removed;
+  }
   for (const d of await fsp.readdir(config.trashDir).catch(() => [])) {
     const ts = Number(d.split('-')[0]);
     if (ts && ts < cutoff) { await fsp.rm(path.join(config.trashDir, d), { recursive: true, force: true }); removed++; }
   }
   return removed;
+}
+
+export async function hasMedia(key) {
+  if (!key) return false;
+  return bucketEnabled ? await objectSize(key) !== null : fs.existsSync(mediaPath(key));
 }
 
 // Unfinished uploads older than a week are abandoned.

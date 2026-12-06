@@ -7,6 +7,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { bucketEnabled } from './bucket.js';
 
 async function restore() {
   const url = process.env.RAILWAY_RESTORE_URL;
@@ -44,7 +45,15 @@ async function restore() {
   }
 }
 
-await restore();
+if (bucketEnabled) {
+  const dbFile = path.join(process.env.DATA_DIR || '/data', 'db', 'akpol.sqlite');
+  if (!fs.existsSync(dbFile)) {
+    const { restoreBucketDatabase } = await import('./bucket-restore.js');
+    await restoreBucketDatabase(dbFile);
+  }
+} else {
+  await restore();
+}
 
 const children = [];
 let stopping = false;

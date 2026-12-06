@@ -2,6 +2,33 @@
 
 This deployment runs the API and media worker together. Railway must attach **one persistent volume at `/data`** to the service; the database and all uploads live there. Run **one replica**. A new empty volume will show an empty library until restored.
 
+## Use a private Railway bucket with a smaller volume
+
+The bucket stores originals, generated media, and trash. `/data` still holds SQLite, backups, and unfinished resumable uploads. The worker uses temporary space for one source and its generated outputs at a time. Size the volume for in-flight uploads and check the deployment's temporary space before processing large videos. The existing disk-only procedure below still applies if the bucket variables are absent.
+
+1. Create a private Railway bucket in the same project as the new service. Configure these service variables using the bucket's Railway references. Replace `materiakpol1-media` with your bucket's service name if it differs.
+
+   ```dotenv
+   MEDIA_S3_ENDPOINT=${{materiakpol1-media.ENDPOINT}}
+   MEDIA_S3_BUCKET=${{materiakpol1-media.BUCKET}}
+   MEDIA_S3_REGION=${{materiakpol1-media.REGION}}
+   MEDIA_S3_ACCESS_KEY_ID=${{materiakpol1-media.ACCESS_KEY_ID}}
+   MEDIA_S3_SECRET_ACCESS_KEY=${{materiakpol1-media.SECRET_ACCESS_KEY}}
+   ```
+
+2. On a computer with Node 22, the consistent campus SQLite backup, and the campus `DATA_DIR` (containing `media/files/`), set the same `MEDIA_S3_*` variables from the bucket's Connect panel in your local shell. Keep the bucket and its credentials private. From the repo root run:
+
+   ```sh
+   npm ci --prefix server
+   node --disable-warning=ExperimentalWarning server/src/bucket-import.js /path/to/akpol-backup.sqlite /path/to/DATA_DIR
+   ```
+
+   The command can resume an interrupted import. It checks existing objects against the database's recorded sizes, reports missing or mismatched files, and uploads the SQLite backup only once every original is present. It prints a digest for the uploaded database.
+
+3. Set `RAILWAY_BUCKET_RESTORE_SHA256` on the new service to that digest. Connect the bucket-enabled revision only after import. The first start validates the backup and all original objects before opening SQLite, then queues media previews and video playlists for regeneration. The original campus files are available while this runs. Keep the Railway volume attached at `/data`.
+
+4. Verify the health endpoint, folder listings, original downloads, video seeking, and admin-only access before changing any live domain. Remove the `restore/akpol.sqlite` seed object from the private bucket once you have verified the migration and retained a backup elsewhere.
+
 ## Prepare the data
 
 The best source is a complete copy of the campus server's `DATA_DIR`. On that server, find it with `grep '^DATA_DIR=' /home/kentung/Materiakpol1/server/.env`. Stop uploads before the final copy. A consistent archive can be made while the app and worker are stopped:

@@ -24,7 +24,7 @@ export async function dedupe({ apply = false, log = console.log } = {}) {
     log(`${keep.name}: simpan 1, ${apply ? 'hapus' : 'akan dihapus'} ${remove.length}`);
     if (!apply) continue;
     for (const it of remove) {
-      await trashItem(it.id);
+      await trashItem(it.id, it.file);
       quizStore.delete(it.id);
       items.delete(it.id);
       removed++;

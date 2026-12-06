@@ -5,7 +5,8 @@ import readline from 'node:readline';
 import { config } from './config.js';
 import { db, items, enqueue } from './db.js';
 import { admins } from './auth.js';
-import { itemKind, fileNameFor, kindOf, purgeTrash, diskFree } from './storage.js';
+import { itemKind, fileNameFor, kindOf, purgeTrash, diskFree, hasMedia } from './storage.js';
+import { bucketEnabled, copyObject, deleteObject } from './bucket.js';
 
 const HELP = `Materi AKPOL — perintah admin
 
@@ -97,8 +98,10 @@ async function main([cmd, ...args]) {
         const want = fileNameFor(base, it.mime);
         if (want === base) continue;
         const rel = path.posix.join(path.posix.dirname(it.file), want);
-        fs.renameSync(path.join(config.mediaDir, it.file), path.join(config.mediaDir, rel));
+        if (bucketEnabled) await copyObject(it.file, rel);
+        else fs.renameSync(path.join(config.mediaDir, it.file), path.join(config.mediaDir, rel));
         items.update(it.id, { file: rel });
+        if (bucketEnabled) await deleteObject(it.file);
         renamed++;
         const kind = itemKind({ ...it, file: rel });
         if (kind && it.status !== 'processing') {
@@ -118,14 +121,13 @@ async function main([cmd, ...args]) {
       else if (sel === '--all-videos') list = items.all().filter(i => !i.is_folder && i.file && itemKind(i) === 'video');
       else if (sel === '--missing') {
         // after restoring a backup: generated media (HLS, thumbnails, previews) isn't backed up
-        const gone = rel => !rel || !fs.existsSync(path.join(config.mediaDir, rel));
-        list = items.all().filter(i => {
+        list = [];
+        for (const i of items.all()) {
           const kind = !i.is_folder && i.file && itemKind(i);
-          if (!kind || i.status === 'processing') return false;
-          if (kind === 'video') return gone(i.hls);
-          if (kind === 'office') return gone(i.preview);
-          return gone(i.thumb);
-        });
+          if (!kind || i.status === 'processing') continue;
+          const key = kind === 'video' ? i.hls : kind === 'office' ? i.preview : i.thumb;
+          if (!await hasMedia(key)) list.push(i);
+        }
         for (const i of list) items.update(i.id, { hls: null, thumb: null, preview: null });
       }
       else if (sel) list = [items.get(sel)].filter(Boolean);

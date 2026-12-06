@@ -3,12 +3,14 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { pipeline } from 'node:stream/promises';
 import express from 'express';
 import { Server as TusServer } from '@tus/server';
 import { FileStore } from '@tus/file-store';
 import { config } from './config.js';
 import { db, items, toApi, enqueue, uid, now, ID_RE } from './db.js';
 import { placeFile, kindOf, itemKind, trashItem, diskFree } from './storage.js';
+import { bucketEnabled, deleteObject, readObject } from './bucket.js';
 import { capMaster } from './hls-cap.js';
 import { aiEnabled, quizStore, generateQuestions, mergeQuestions, noNewReason, quizModel, QuizAiError, MAX_CHARS, MAX_PER_FILE, generateEssays, mergeEssays, MAX_ESSAYS_PER_FILE } from './ai-quiz.js';
 import { track, stats } from './stats.js';
@@ -46,16 +48,91 @@ function targetFolder(folderId, priv = false) {
 // Processing priority: images and documents first, videos (slow) last.
 const PRIORITY = { image: 0, office: 1, video: 10 };
 
+function mediaHeaders(res, file) {
+  if (/\.(html?|xhtml|shtml|svgz?|xml|xsl|js|mjs)$/i.test(file)) {
+    res.setHeader('Content-Disposition', 'attachment');
+    res.setHeader('Content-Security-Policy', 'sandbox');
+  }
+  if (file.endsWith('.m3u8')) res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+  else if (file.endsWith('.ts')) res.setHeader('Content-Type', 'video/mp2t');
+  if (!res.getHeader('Cache-Control')) {
+    res.setHeader('Cache-Control', file.startsWith('files/') ? 'public, max-age=3600' : 'public, max-age=86400');
+  }
+}
+
+async function serveBucketMedia(req, res) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return res.sendStatus(405);
+  const [kind, name, ...rest] = req.mediaKey.split('/');
+  const id = kind === 'thumbs' || kind === 'previews' ? path.posix.parse(name || '').name : name;
+  if (!ID_RE.test(id || '')) return res.sendStatus(404);
+  const item = items.get(id);
+  if (!item || !item.file) return res.sendStatus(404);
+  const key = req.mediaKey;
+  const exact = { files: item.file, thumbs: item.thumb, previews: item.preview };
+  const known = kind === 'hls' ? rest.length && item.hls && key.startsWith(`${path.posix.dirname(item.hls)}/`)
+    : Object.hasOwn(exact, kind) && exact[kind] === key;
+  if (!known) return res.sendStatus(404);
+
+  const opts = { Range: req.headers.range, IfNoneMatch: req.headers['if-none-match'] };
+  const head = req.method === 'HEAD';
+  if (opts.Range && req.headers['if-range']) {
+    const source = await readObject(key, {}, true);
+    const ifRange = req.headers['if-range'];
+    if (ifRange !== source.ETag && ifRange !== source.LastModified?.toUTCString()) delete opts.Range;
+  }
+  let object;
+  try { object = await readObject(key, opts, head); }
+  catch (error) {
+    const status = error.$metadata?.httpStatusCode;
+    if (status === 416) {
+      const source = await readObject(key, {}, true);
+      res.setHeader('Content-Range', `bytes */${source.ContentLength}`);
+    }
+    if ([304, 404, 416].includes(status)) return res.status(status).end();
+    throw error;
+  }
+  res.type(path.posix.extname(key) || 'application/octet-stream');
+  mediaHeaders(res, key);
+  res.setHeader('Accept-Ranges', 'bytes');
+  if (object.ETag) res.setHeader('ETag', object.ETag);
+  if (object.LastModified) res.setHeader('Last-Modified', object.LastModified.toUTCString());
+  if (object.ContentLength !== undefined) res.setHeader('Content-Length', object.ContentLength);
+  if (object.ContentRange) res.setHeader('Content-Range', object.ContentRange);
+  res.status(object.ContentRange ? 206 : 200);
+  if (head) return res.end();
+  await pipeline(object.Body, res);
+}
+
 // Register a file that is already on disk at `srcPath` as a new item.
 export async function registerFile({ srcPath, name, mime, folderId, size, uploadId, source, id, createdAt }) {
+  const prior = bucketEnabled && uploadId && items.byUpload(uploadId);
+  if (prior) {
+    await fsp.rm(srcPath, { force: true });
+    return prior;
+  }
   id = id || uid();
   const file = await placeFile(srcPath, id, name, mime);
   const kind = kindOf(path.posix.basename(file), mime); // stored name has an extension even when the original had none
-  const item = items.insert({
+  const record = {
     id, name, mime: mime || '', folder_id: folderId, size, file, created_at: createdAt || now(),
     status: kind ? 'processing' : 'ready', upload_id: uploadId, source,
-  });
-  if (kind) enqueue(id, PRIORITY[kind]);
+  };
+  let item;
+  db.exec('BEGIN');
+  try {
+    item = items.insert(record);
+    if (kind) enqueue(id, PRIORITY[kind]);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    if (bucketEnabled) {
+      await deleteObject(file).catch(e => console.warn(`[${id}] ${e.message}`));
+      const registered = uploadId && items.byUpload(uploadId);
+      if (registered) return registered;
+    }
+    throw error;
+  }
+  if (bucketEnabled) await fsp.rm(srcPath, { force: true });
   return item;
 }
 
@@ -177,12 +254,15 @@ export function createApp() {
   // Video lewat pintu depan (luar kampus): daftar kualitas dibatasi (lihat hls-cap.js)
   app.get('/api/hls-cap', async (req, res) => {
     const p = String(req.query.p || '');
-    const m = p.match(/^\/hls\/([A-Za-z0-9_-]+)\/master\.m3u8$/);
+    const m = p.match(/^\/hls\/([A-Za-z0-9_-]+)\/(?:[A-Za-z0-9_-]+\/)?master\.m3u8$/);
     if (!m) return res.status(404).end();
     if (isPrivate(m[1]) && !sessionUser(req.headers.cookie)) return res.status(403).end();
     try {
-      const text = await fsp.readFile(path.join(config.mediaDir, 'hls', m[1], 'master.m3u8'), 'utf8');
-      res.set({ 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'public, max-age=300' }).send(capMaster(text));
+      const key = p.slice(1);
+      if (bucketEnabled && items.get(m[1])?.hls !== key) return res.status(404).end();
+      const text = bucketEnabled ? await (await readObject(key)).Body.transformToString()
+        : await fsp.readFile(path.join(config.mediaDir, key), 'utf8');
+      res.set({ 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': isPrivate(m[1]) ? 'private, no-store' : 'public, max-age=300' }).send(capMaster(text));
     } catch { res.status(404).end(); }
   });
 
@@ -378,7 +458,7 @@ export function createApp() {
         const all = items.subtree(String(b.id));
         if (!all.length) return { deleted: [] };
         for (const it of all) {
-          if (!it.is_folder) { await trashItem(it.id); quizStore.delete(it.id); }
+          if (!it.is_folder) { await trashItem(it.id, it.file); quizStore.delete(it.id); }
           items.delete(it.id);
         }
         return { deleted: all.map(i => i.id) };
@@ -408,22 +488,22 @@ export function createApp() {
       res.type('application/javascript').set({ 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' }).send('window.AKPOL_SERVER = true;\n' + independent);
     });
     app.use('/media', (req, res, next) => {
-      if (PRIVATE_MEDIA_RE.test(req.path)) {
+      let decoded;
+      try { decoded = decodeURIComponent(req.path); } catch { return res.status(400).end(); }
+      if (!decoded.startsWith('/') || decoded.slice(1).split('/').some(part => !part || part.startsWith('.') || /[\x00-\x1f\x7f\\]/.test(part))) {
+        return res.status(404).end();
+      }
+      if (PRIVATE_MEDIA_RE.test(decoded)) {
         if (!sessionUser(req.headers.cookie)) return res.status(403).end();
         res.setHeader('Cache-Control', 'private, no-store');
       }
       if (req.query.dl === '1') res.setHeader('Content-Disposition', 'attachment');
+      req.mediaKey = decoded.slice(1);
       next();
-    }, express.static(config.mediaDir, {
+    }, bucketEnabled ? (req, res, next) => serveBucketMedia(req, res).catch(next) : express.static(config.mediaDir, {
       fallthrough: false, index: false, dotfiles: 'deny',
       setHeaders(res, p) {
-        if (/\.(html?|xhtml|shtml|svgz?|xml|xsl|js|mjs)$/i.test(p)) {
-          res.setHeader('Content-Disposition', 'attachment');
-          res.setHeader('Content-Security-Policy', 'sandbox');
-        }
-        if (p.endsWith('.m3u8')) res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
-        else if (p.endsWith('.ts')) res.setHeader('Content-Type', 'video/mp2t');
-        if (!res.getHeader('Cache-Control')) res.setHeader('Cache-Control', p.includes(`${path.sep}files${path.sep}`) ? 'public, max-age=3600' : 'public, max-age=86400');
+        mediaHeaders(res, path.relative(config.mediaDir, p).split(path.sep).join('/'));
       },
     }));
     app.use('/vendor', express.static(path.join(config.siteDir, 'vendor'), {
