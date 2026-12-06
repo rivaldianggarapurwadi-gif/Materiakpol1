@@ -43,7 +43,7 @@
 			uri /api/private-check
 		}
 		header @private >Cache-Control "private, no-store"
-		# Penonton dari luar kampus datang lewat Tailscale (VPS manggalasatya60.com / Funnel): video maks. 480p,
+		# Penonton dari luar kampus datang lewat Tailscale (VPS manggalasatya60.com / Funnel): video maks. 720p (REMOTE_MAX_HEIGHT),
 		# supaya upload WiFi server tidak penuh. Di WiFi kampus (10.x) tetap sampai 1080p.
 		@remote_master {
 			remote_ip 100.64.0.0/10 fd7a:115c:a1e0::/48

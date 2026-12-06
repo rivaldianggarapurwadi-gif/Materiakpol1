@@ -57,6 +57,7 @@ test('endpoint used by Caddy for front-door requests', async () => {
   assert.equal(r.status, 200);
   assert.match(r.headers.get('content-type'), /mpegurl/);
   const body = await r.text();
+  assert.match(body, /720p\/index\.m3u8/);       // default cap: 720p
   assert.match(body, /480p\/index\.m3u8/);
   assert.doesNotMatch(body, /1080p/);
   assert.equal((await fetch(base + '/api/hls-cap?p=/hls/../../db/akpol.sqlite')).status, 404);
