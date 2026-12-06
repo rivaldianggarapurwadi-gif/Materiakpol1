@@ -1190,6 +1190,9 @@ select.form-input { appearance: auto; }
 .quiz-warn { border-color: var(--red, #b3261e); background: var(--red-soft); color: var(--ink); }
 .quiz-admin code { font-size: 12.5px; overflow-wrap: anywhere; }
 .quiz-result .quiz-admin { margin: 14px auto 0; max-width: 560px; text-align: left; }
+.quiz-quote { margin: 8px 0 12px; color: var(--ink); font-size: 14px; }
+.quiz-quote summary { cursor: pointer; font-weight: 800; }
+.quiz-quote blockquote { margin: 6px 0 0; padding: 6px 12px; border-inline-start: 3px solid var(--gold); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .quiz-source { margin: 0 0 12px; color: var(--ink-2); font: 700 13px/1.5 Nunito, sans-serif; overflow-wrap: anywhere; }
 .link-btn { padding: 0; margin-left: 6px; border: 0; background: none; color: var(--maroon-text); font: inherit; font-weight: 900; text-decoration: underline; cursor: pointer; }
 .quiz-result { text-align: center; }

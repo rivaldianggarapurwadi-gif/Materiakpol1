@@ -481,7 +481,7 @@
 @media(max-width:700px) { .video-grid { grid-template-columns:1fr; } }
 
 </style>
-<link rel="stylesheet" href="assets/theme.css?v=folderhead-2">
+<link rel="stylesheet" href="assets/theme.css?v=quiz-quote-1">
 </head>
 <body>
 <a class="skip-link" href="#library">Langsung ke materi</a>
@@ -3137,6 +3137,14 @@ function quizSrcHtml(src, withOpen = true) {
   if (src.bank) return `📄 Sumber: ${esc(src.name)}`;
   return `📄 Sumber: ${esc(quizSourcePath(src))} · hal. ${src.page}${withOpen ? ` <button class="link-btn" type="button" onclick="openViewer('${src.id}')">Buka materi</button>` : ''}`;
 }
+function quizQuoteHtml(src) {
+  if (!src) return '';
+  if (src.bank) return '<p class="quiz-source">Kutipan asli belum tersedia untuk soal bank ini.</p>';
+  return `<details class="quiz-quote" open data-file="${esc(src.id)}" data-page="${esc(src.page)}">
+    <summary>Kutipan lengkap · hal. ${esc(src.page)}</summary>
+    <blockquote>Memuat kutipan…</blockquote>
+  </details>`;
+}
 const quizTextCache = new Map();
 function quizFileUrl(it) {
   if (!it || it.is_folder || it.status === 'failed') return '';
@@ -3185,7 +3193,9 @@ async function quizPages(it) {
   const url = quizFileUrl(it);
   let pages = [];
   if (/\.(txt|md)$/i.test(it.name)) {
-    const t = await (await fetch(url)).text();
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('Materi tidak bisa dimuat');
+    const t = await response.text();
     pages = t.slice(0, 200000).split(/\f|\n{3,}/);
   } else {
     const lib = await loadPdfJs();
@@ -3198,7 +3208,43 @@ async function quizPages(it) {
   quizTextCache.set(it.id, pages);
   return pages;
 }
-function quizShow(html) { document.getElementById('quizBody').innerHTML = html; }
+const quizQuoteCache = new Map();
+async function quizQuotedPage(file, page) {
+  const url = quizFileUrl(file);
+  if (!url || !Number.isInteger(page) || page < 1) return '';
+  const cached = quizTextCache.get(file.id)?.[page - 1];
+  if (cached !== undefined) return cached;
+  if (/\.(txt|md)$/i.test(file.name)) return (await quizPages(file))[page - 1];
+  const key = JSON.stringify([file.id, url, page]);
+  if (!quizQuoteCache.has(key)) {
+    const pending = (async () => {
+      const lib = await loadPdfJs();
+      const task = lib.getDocument({ url, isEvalSupported: false });
+      try {
+        const doc = await task.promise;
+        return page <= doc.numPages ? await pdfPageText(await doc.getPage(page)) : '';
+      } finally {
+        await task.destroy();
+      }
+    })();
+    quizQuoteCache.set(key, pending);
+    pending.catch(() => quizQuoteCache.delete(key));
+  }
+  return quizQuoteCache.get(key);
+}
+function quizShow(html) {
+  const body = document.getElementById('quizBody');
+  body.innerHTML = html;
+  for (const quote of body.querySelectorAll('.quiz-quote')) {
+    const file = allItems.find(item => item.id === quote.dataset.file);
+    const block = quote.querySelector('blockquote');
+    quizQuotedPage(file, Number(quote.dataset.page)).then(text => {
+      block.textContent = text?.trim() || 'Teks di halaman sumber tidak dapat dibaca.';
+    }).catch(() => {
+      block.textContent = 'Kutipan tidak bisa dimuat. Gunakan tautan Buka materi untuk melihat sumber.';
+    });
+  }
+}
 async function quizAiFetch(folderId) {
   if (!SERVER) return { ai: false, files: [] };
   try { return await apiCall(fetch('api/quiz?folder=' + encodeURIComponent(folderId), { cache: 'no-store' })); }
@@ -3383,6 +3429,7 @@ function renderQuizQuestion() {
     fb = `<div class="quiz-feedback ${ok ? 'ok' : 'no'}" id="quizFb">
       <p class="quiz-verdict">${ok ? '✅ Benar!' : `❌ Kurang tepat. Jawabannya: <b>${esc(q.options[q.answer])}</b>`}</p>
       ${q.explain ? `<p class="quiz-explain"><b>💡 Pembahasan:</b> ${esc(q.explain)}</p>` : ''}
+      ${quizQuoteHtml(q.source)}
       <p class="quiz-source">${quizSrcHtml(q.source)}
         ${SERVER && isAdmin && q.type === 'ai' && !q.removed ? '<button class="link-btn" type="button" onclick="quizRemoveQuestion()">🗑 Hapus soal ini</button>' : ''}
         ${q.removed ? '<small>(soal sudah dihapus dari bank soal)</small>' : ''}</p>
@@ -3562,6 +3609,7 @@ function renderMatch() {
     const pick = M.picks[i], ok = pick === p.right;
     const fb = !M.checked ? '' : `<div class="match-fb ${ok ? 'ok' : 'no'}">${ok ? '✅ Benar' : `❌ Jawaban: <b>${LETTERS[p.right]}. ${esc(p.answer)}</b>`}
         ${p.q.explain ? `<div class="quiz-explain">💡 ${esc(p.q.explain)}</div>` : ''}
+        ${quizQuoteHtml(p.q.source)}
         ${p.q.source ? `<small>${quizSrcHtml(p.q.source)}</small>` : ''}</div>`;
     return `<li class="match-item${M.checked ? (ok ? ' ok' : ' no') : ''}">
       <div class="match-row"><span class="match-n">${i + 1}.</span><div class="match-q">${p.q.prompt}</div>
@@ -3645,12 +3693,14 @@ async function newEssayRound() {
 function renderEssay() {
   const E = QUIZ.essay, q = E.list[E.i], n = E.list.length, shown = E.shown[E.i], last = E.i === n - 1;
   const ticks = E.ticks[E.i], got = ticks.filter(Boolean).length;
+  const source = q.bank ? { bank: true, name: QUIZ.bank.source } : { id: q.file.id, name: q.file.name, page: q.page };
   const key = shown ? `<div class="essay-key">
       <h4>Kunci jawaban</h4><div class="essay-answer">${essayAnswerHtml(q.answer)}</div>
       <h4>Poin penilaian <small>(${got} dari ${q.points.length} ada di jawabanmu)</small></h4>
       <p class="essay-hint">Centang poin yang sudah kamu tulis. ✓ dicentang otomatis bila kata kuncinya ditemukan — periksa lagi sendiri.</p>
       <ul class="essay-points">${q.points.map((pt, k) => `<li><label><input type="checkbox" onchange="essayTick(${k}, this.checked)"${ticks[k] ? ' checked' : ''}> <span>${esc(pt)}</span></label></li>`).join('')}</ul>
-      <p class="quiz-source">${q.bank ? quizSrcHtml({ bank: true, name: QUIZ.bank.source }) : quizSrcHtml({ id: q.file.id, name: q.file.name, page: q.page })}
+      ${quizQuoteHtml(source)}
+      <p class="quiz-source">${quizSrcHtml(source)}
         ${SERVER && isAdmin && !q.bank && !q.removed ? '<button class="link-btn" type="button" onclick="essayRemove()">🗑 Hapus soal ini</button>' : ''}${q.removed ? '<small>(soal sudah dihapus)</small>' : ''}</p>
     </div>` : '';
   quizShow(`${E.i === 0 && !shown ? essayAdminBar() : ''}
