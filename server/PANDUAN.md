@@ -177,6 +177,19 @@ manggalasatya60.com, www.manggalasatya60.com {
 
 Setelah mengubahnya: `sudo systemctl reload caddy`. Untuk masuk ke VPS: `ssh kentung@103.171.84.193`. Wi‑Fi kampus memblokir port 22, jadi pakai hotspot HP atau **Console** di dasbor IDCloudHost. Pastikan saldo IDCloudHost tidak habis, karena kalau VPS mati, domain ikut tidak bisa dibuka.
 
+#### Cache di VPS (supaya web tidak lag)
+
+WiFi server kampus sempit, jadi VPS menyimpan salinan file yang sama untuk semua orang (halaman, tampilan, gambar, potongan video, file materi). Taruna kedua dan seterusnya mengambilnya langsung dari VPS; bila kampus sedang tidak terjangkau, halaman dan video yang sudah tersimpan tetap terbuka. API, admin yang sedang masuk, upload, dan Materi Admin **tidak pernah** disimpan.
+
+Pasang sekali, di VPS:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rivaldianggarapurwadi-gif/Materiakpol1/main/server/vps/setup-cache.sh -o setup-cache.sh
+sudo bash setup-cache.sh
+```
+
+Pembaruan tampilan (`git pull` di server kampus) muncul di VPS paling lambat 30 detik. Untuk mengosongkan cache: `sudo rm -rf /var/cache/nginx/akpol/* && sudo systemctl reload nginx`. Untuk membatalkan: `sudo cp /etc/caddy/Caddyfile.sebelum-cache /etc/caddy/Caddyfile && sudo systemctl reload caddy`.
+
 #### Keamanan VPS (lakukan sekali)
 
 1. **Login SSH pakai kunci, bukan kata sandi.** Di Mac: `ssh-keygen -t ed25519` (tekan Enter terus), lalu `ssh-copy-id kentung@103.171.84.193`. Coba `ssh kentung@103.171.84.193`. Kalau sudah **tidak** ditanya kata sandi VPS, matikan login dengan kata sandi:

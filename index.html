@@ -1601,7 +1601,8 @@ function sortItems(list) {
 }
 async function dbSelect() {
   let d;
-  try { d = await apiCall(fetch(API_URL + '?action=list' + (ADMIN_SPACE ? '&space=admin' : ''), SERVER ? { cache: 'no-store' } : undefined)); }
+  // no-cache: browser bertanya "ada perubahan?" (ETag); bila tidak, server menjawab 304 tanpa mengirim ulang daftar
+  try { d = await apiCall(fetch(API_URL + '?action=list' + (ADMIN_SPACE ? '&space=admin' : ''), SERVER ? { cache: 'no-cache' } : undefined)); }
   catch (e) {
     if (ADMIN_SPACE && e.status === 401) { setAdmin(false, null); return []; } // belum masuk: halaman menampilkan ajakan masuk
     throw e;
@@ -1719,7 +1720,7 @@ async function checkHealth() {
 }
 
 // Daftar materi & kursus selalu ikut terbarui tanpa muat ulang halaman:
-// tiap 4 dtk selama ada file yang diproses server, selain itu tiap 30 dtk selama halaman dibuka.
+// tiap 4 dtk selama ada file yang diproses server, selain itu tiap 60 dtk selama halaman dibuka (304 bila tidak berubah).
 let pollTimer = null;
 function schedulePoll(delay) {
   clearTimeout(pollTimer);
@@ -1742,7 +1743,7 @@ function schedulePoll(delay) {
       }
     } catch (e) { /* coba lagi nanti */ }
     schedulePoll();
-  }, delay ?? (busy ? (document.hidden ? 15000 : 4000) : 30000));
+  }, delay ?? (busy ? (document.hidden ? 15000 : 4000) : 60000)); // tanpa proses berjalan: cukup tiap menit
 }
 // Label status proses untuk satu file
 function procLabel(item) {
@@ -5156,8 +5157,9 @@ initWatch();
 document.body.classList.add(SERVER ? 'mode-server' : 'mode-drive');
 if (SERVER) {
   document.querySelectorAll('[data-srv]').forEach(el => { el.textContent = el.dataset.srv; });
-  // siapkan pemutar video lebih awal, tetapi setelah halaman tampil dulu
-  (window.requestIdleCallback || (fn => setTimeout(fn, 1500)))(() => loadScript(HLS_JS).catch(() => {}));
+  // pemutar video (± 120 KB terkompresi) hanya disiapkan lebih awal di halaman Kursus / link video;
+  // di halaman lain baru dimuat saat video dibuka, supaya halaman cepat tampil di jaringan lambat
+  if (currentView === 'videos' || /^#v=/.test(location.hash)) (window.requestIdleCallback || (fn => setTimeout(fn, 1500)))(() => loadScript(HLS_JS).catch(() => {}));
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { hiddenAt = Date.now(); return; }

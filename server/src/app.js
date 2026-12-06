@@ -113,7 +113,8 @@ export function createApp() {
   app.get(['/api', '/api/items'], (req, res) => {
     const user = sessionUser(req.headers.cookie);
     if ((req.query.action || 'list') !== 'list') return res.status(400).json({ ok: false, error: 'Aksi tidak dikenal: ' + req.query.action });
-    res.set('Cache-Control', 'no-store');
+    // Browser boleh menyimpan, tetapi wajib bertanya dulu: bila daftar tidak berubah, jawabannya 304 tanpa isi (Express memakai ETag)
+    res.set({ 'Cache-Control': 'private, no-cache', Vary: 'Cookie' });
     // space=admin: hanya Materi Admin (khusus admin); selain itu hanya materi umum
     const admin = req.query.space === 'admin';
     if (admin && !user) return res.status(401).json({ ok: false, error: 'Silakan masuk sebagai admin' });
