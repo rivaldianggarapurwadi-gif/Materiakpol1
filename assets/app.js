@@ -1,7 +1,24 @@
+// Sapaan Kentung sesuai jam. Dijalankan di sini, sebelum skrip utama, supaya hanya stiker yang tampil yang diunduh:
+// layar lebar memakai Kentung berdiri, HP memakai pose setengah badan sesuai sapaan.
+(function () {
+  var h = new Date().getHours();
+  var mood = h >= 4 && h < 11 ? ['salute', 'Selamat pagi, Sersan!']
+    : h === 12 ? ['eat', 'Selamat siang, Sersan! Sudah makan?']
+    : h >= 11 && h < 15 ? ['thumbs', 'Selamat siang, Sersan!']
+    : h >= 15 && h < 18 ? ['fight', 'Selamat sore, Sersan! Tetap semangat.']
+    : h >= 18 && h < 22 ? ['study', 'Selamat malam, Sersan! Waktunya belajar.']
+    : ['yawn', 'Sudah larut, Sersan. Jangan lupa istirahat.'];
+  document.getElementById('heroBubble').textContent = mood[1];
+  if (/[?&]page=(?!materi\b)/.test(location.search)) return; // beranda Bahan Pelajaran tidak tampil di halaman ini
+  if (window.AKPOL_SERVER === true && !/[?&](page|f)=/.test(location.search) && !/^#v=/.test(location.hash)) return; // portal
+  document.getElementById('heroBustSrc').srcset = 'assets/kentung/' + mood[0] + '.webp';
+  document.getElementById('heroImg').src = 'assets/kentung/hello.webp';
+})();
 // Dua mode backend:
 //  - SERVER: server sendiri (folder server/, lihat server/PANDUAN.md). /config.js dari server mengisi AKPOL_SERVER = true.
 //  - Google Drive lewat Apps Script (GitHub Pages, lihat SETUP.md).
 const SERVER = window.AKPOL_SERVER === true;
+const INDEPENDENT = window.AKPOL_INDEPENDENT === true;
 
 // ——— Server Bahan Pelajaran: alamat internet (Tailscale Funnel) & alamat jaringan kampus ———
 const PUBLIC_URL = typeof window.AKPOL_PUBLIC_URL === 'string' ? window.AKPOL_PUBLIC_URL : '';
@@ -33,7 +50,7 @@ const ON_CAMPUS = (() => {
 // Tombol "WiFi kampus" di header: selalu ada (kecuali sudah di alamat kampus), membawa halaman yang sedang dibuka
 (function campusButton() {
   const btn = document.getElementById('campusBtn');
-  if (!btn || ON_CAMPUS || !CAMPUS_URL) return;
+  if (!btn || INDEPENDENT || ON_CAMPUS || !CAMPUS_URL) return;
   const go = () => { btn.href = withPath(CAMPUS_URL); };
   go();
   window.addEventListener('hashchange', go);
@@ -45,6 +62,7 @@ const ON_CAMPUS = (() => {
 (function routeToServer() {
   const campusText = '📡 Di WiFi AKPOL? Buka <b>versi kampus</b> — lebih cepat &amp; video lancar.';
   if (SERVER) {
+    if (INDEPENDENT) return;
     // Dibuka lewat internet (manggalasatya60.com / Funnel) → tawarkan alamat kampus yang lebih cepat bagi yang di WiFi AKPOL
     if (!ON_CAMPUS) showCampusBanner(campusText, 'Buka versi kampus', CAMPUS_URL);
     return;
@@ -83,7 +101,7 @@ let currentView = pageName === 'courses' ? 'videos' : pageName === 'upload' ? 'u
   : pageName === 'tugas' && SERVER ? 'tugas'
   : SERVER && !pageName && !urlHasFolder && !/^#v=/.test(location.hash) ? 'portal' : 'files';
 const SUBWEB = currentView === 'portal' ? 'portal' : currentView === 'tugas' ? 'tugas' : 'bahan';
-const SITE_URL = 'https://manggalasatya60.com/'; // alamat yang dibagikan ke taruna (bukan alamat IP kampus)
+const SITE_URL = INDEPENDENT ? location.origin + '/' : 'https://manggalasatya60.com/'; // alamat untuk tautan yang dibagikan
 // Materi Admin (?page=admin): ruang file khusus admin, terpisah dari materi umum; file-nya hanya bisa dibuka dari halaman ini
 const ADMIN_SPACE = currentView === 'admin';
 const isManageView = () => currentView === 'upload' || currentView === 'admin';

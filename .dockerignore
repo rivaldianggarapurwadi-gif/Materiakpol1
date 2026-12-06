@@ -1,0 +1,10 @@
+.git
+**/node_modules
+**/.env
+server/data
+server/test
+server/vps
+server/scripts
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

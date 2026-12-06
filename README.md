@@ -18,3 +18,5 @@ sedangkan GitHub Pages memakai [`config.js`](config.js) di repo ini (mode Google
 Tampilan memakai maskot **Kentung** (stiker di [`assets/kentung/`](assets/kentung/)) dan lambang Manggala Satya; gayanya diatur di [`assets/theme.css`](assets/theme.css).
 
 Catatan teknis dan rencana: [HANDOFF-self-hosted-server.md](HANDOFF-self-hosted-server.md).
+
+Untuk menjalankan salinan server mandiri di Railway dengan database dan berkas sendiri, lihat [server/RAILWAY.md](server/RAILWAY.md).
