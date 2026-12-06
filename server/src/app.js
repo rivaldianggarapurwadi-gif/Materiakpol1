@@ -9,6 +9,7 @@ import { FileStore } from '@tus/file-store';
 import { config } from './config.js';
 import { db, items, toApi, enqueue, uid, now, ID_RE } from './db.js';
 import { placeFile, kindOf, itemKind, trashItem, diskFree } from './storage.js';
+import { capMaster } from './hls-cap.js';
 import { aiEnabled, quizStore, generateQuestions, mergeQuestions, noNewReason, quizModel, QuizAiError, MAX_CHARS, MAX_PER_FILE, generateEssays, mergeEssays, MAX_ESSAYS_PER_FILE } from './ai-quiz.js';
 import { track, stats } from './stats.js';
 import { userSend, userThread, inbox, adminThread, adminReply, adminSetStatus, HelpError } from './messages.js';
@@ -166,6 +167,18 @@ export function createApp() {
 
   // ——— Kuis buatan AI ———
   // Semua orang membaca soal yang tersimpan; hanya admin yang meminta Claude membuat soal (berbayar).
+  // Video lewat pintu depan (luar kampus): daftar kualitas dibatasi (lihat hls-cap.js)
+  app.get('/api/hls-cap', async (req, res) => {
+    const p = String(req.query.p || '');
+    const m = p.match(/^\/hls\/([A-Za-z0-9_-]+)\/master\.m3u8$/);
+    if (!m) return res.status(404).end();
+    if (isPrivate(m[1]) && !sessionUser(req.headers.cookie)) return res.status(403).end();
+    try {
+      const text = await fsp.readFile(path.join(config.mediaDir, 'hls', m[1], 'master.m3u8'), 'utf8');
+      res.set({ 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'public, max-age=300' }).send(capMaster(text));
+    } catch { res.status(404).end(); }
+  });
+
   // Caddy menanyakan ini sebelum menyajikan file Materi Admin
   app.get('/api/private-check', (req, res) => {
     res.set('Cache-Control', 'no-store').status(sessionUser(req.headers.cookie) ? 204 : 403).end();

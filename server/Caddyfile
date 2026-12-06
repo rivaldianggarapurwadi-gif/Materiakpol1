@@ -43,6 +43,16 @@
 			uri /api/private-check
 		}
 		header @private >Cache-Control "private, no-store"
+		# Penonton dari luar kampus datang lewat Tailscale (VPS manggalasatya60.com / Funnel): video maks. 480p,
+		# supaya upload WiFi server tidak penuh. Di WiFi kampus (10.x) tetap sampai 1080p.
+		@remote_master {
+			remote_ip 100.64.0.0/10 fd7a:115c:a1e0::/48
+			path_regexp remote_master ^/hls/[A-Za-z0-9_-]+/master\.m3u8$
+		}
+		route @remote_master {
+			rewrite * /api/hls-cap?p={path}
+			reverse_proxy app:3000
+		}
 		root * /srv/media
 		header Cache-Control "public, max-age=86400"
 		@files path /files/*
@@ -50,7 +60,7 @@
 		@dl query dl=1
 		header @dl Content-Disposition "attachment"
 		@m3u8 path *.m3u8
-		header @m3u8 Content-Type "application/vnd.apple.mpegurl"
+		header @m3u8 >Content-Type "application/vnd.apple.mpegurl"
 		@ts path *.ts
 		header @ts Content-Type "video/mp2t"
 		# File yang bisa menjalankan script (HTML, SVG, ...) tidak pernah dibuka sebagai halaman web situs ini
