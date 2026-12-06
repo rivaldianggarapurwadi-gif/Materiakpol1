@@ -1725,7 +1725,7 @@ async function checkHealth() {
 let pollTimer = null;
 function schedulePoll(delay) {
   clearTimeout(pollTimer);
-  if (!SERVER) return;
+  if (!SERVER || ['portal', 'tugas', 'stats'].includes(currentView)) return;
   const busy = allItems.some(i => i.status === 'processing');
   if (document.hidden && !busy) return; // tab tidak dilihat → berhenti; dilanjutkan saat dibuka lagi
   pollTimer = setTimeout(async () => {
@@ -1910,19 +1910,21 @@ function renderStats() {
   const el = document.getElementById('statsBar');
   if (currentView === 'videos') { el.innerHTML = ''; return; }
   const q = searchQuery();
-  const vis = q ? getVisible() : allItems.filter(i => (i.folder_id||null)===currentFolderId());
+  if (q) {
+    const count = allItems.reduce((n, item) => n + Number(item.name.toLowerCase().includes(q)), 0);
+    el.innerHTML = `<span class="stat"><strong>${count}</strong> hasil di semua folder</span>`;
+    return;
+  }
+  const vis = allItems.filter(i => (i.folder_id||null)===currentFolderId());
   const files = vis.filter(i=>!i.is_folder);
   const folders = vis.filter(i=>i.is_folder);
   const vids = files.filter(i => getFileType(i) === 'vid').length;
   const total = files.reduce((a,f)=>a+(f.size||0),0);
   const chips = [];
-  if (q) chips.push(`<span class="stat"><strong>${vis.length}</strong> hasil di semua folder</span>`);
-  else {
-    if (folders.length) chips.push(`<span class="stat"><strong>${folders.length}</strong> folder</span>`);
-    if (vids) chips.push(`<span class="stat"><strong>${vids}</strong> video</span>`);
-    if (files.length - vids) chips.push(`<span class="stat"><strong>${files.length - vids}</strong> dokumen</span>`);
-    if (total && isManageView()) chips.push(`<span class="stat">${fmtSize(total)}</span>`);
-  }
+  if (folders.length) chips.push(`<span class="stat"><strong>${folders.length}</strong> folder</span>`);
+  if (vids) chips.push(`<span class="stat"><strong>${vids}</strong> video</span>`);
+  if (files.length - vids) chips.push(`<span class="stat"><strong>${files.length - vids}</strong> dokumen</span>`);
+  if (total && isManageView()) chips.push(`<span class="stat">${fmtSize(total)}</span>`);
   el.innerHTML = chips.join('');
 }
 
@@ -2151,14 +2153,17 @@ const ROW_ICON = {
   chevron: '<svg class="row-chevron" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 5 16 12 9 19"/></svg>',
 };
 // manage = halaman Upload (admin: ganti nama, pindah, hapus, seret); showPath = tampilkan lokasi folder
-function rowHtml(item, { manage = false, showPath = false } = {}) {
+function rowHtml(item, { manage = false, showPath = false, childCounts, paths } = {}) {
   const type = getFileType(item);
   const isVid = type === 'vid';
   const proc = procLabel(item);
   const drag = manage && canEdit();
   const meta = [];
-  if (showPath) meta.push(esc(folderPathName(item.folder_id)));
-  if (item.is_folder) { const n = allItems.filter(c => c.folder_id === item.id).length; meta.push(n ? n + ' item' : 'Kosong'); }
+  if (showPath) {
+    if (!paths.has(item.folder_id)) paths.set(item.folder_id, folderPathName(item.folder_id));
+    meta.push(esc(paths.get(item.folder_id)));
+  }
+  if (item.is_folder) { const n = childCounts?.get(item.id) ?? 0; meta.push(n ? n + ' item' : 'Kosong'); }
   else {
     if (isYoutube(item)) meta.push('YouTube');
     if (isVid && item.duration) meta.push(fmtTime(item.duration));
@@ -2359,8 +2364,9 @@ function renderFolderTugas() {
 }
 
 // ——— Portal (manggalasatya60.com): pintu ke tiap sub-web, plus tugas dan ujian terdekat ———
+let portalFileCount = null;
 function renderPortal() {
-  const mapel = allItems.filter(i => i.is_folder && !i.folder_id).length, files = allItems.filter(i => !i.is_folder).length;
+  const mapel = allItems.filter(i => i.is_folder && !i.folder_id).length, files = portalFileCount ?? allItems.filter(i => !i.is_folder).length;
   const act = tugasActive(), mine = act.filter(t => !TUGAS.done.has(t.id));
   linkExams();
   const exams = upcomingExams();
@@ -2385,8 +2391,8 @@ function renderPortal() {
         ${kentung('sleep', 122, 'portal-art')}
         <span class="portal-kicker">SUB-WEB</span><b>Tugas</b>
         <span class="portal-desc">Daftar tugas tiap mapel dan tenggatnya.</span>
-        <small>🔒 Belum dibuka</small>
-        <span class="portal-go">Sedang disiapkan Tim Akademik</span>
+        <small>${TUGAS.loaded ? '🔒 Belum dibuka' : 'Memuat status tugas…'}</small>
+        <span class="portal-go">${TUGAS.loaded ? 'Sedang disiapkan Tim Akademik' : ''}</span>
       </div>`}
     </div>
     ${act.length ? `<section class="home-section"><div class="sec-head"><h2>Tugas terdekat</h2><a class="sec-link" href="?page=tugas">Lihat semua tugas →</a></div><div class="exam-row">${act.slice(0, 12).map(tugasMini).join('')}</div></section>` : ''}
@@ -2394,6 +2400,19 @@ function renderPortal() {
 }
 // Portal & Tugas: muat data (daftar materi hanya untuk angka di portal dan nama mapel di form tugas)
 async function loadSubweb() {
+  if (currentView === 'portal') {
+    renderPortal();
+    document.body.classList.remove('is-loading');
+    const summary = apiCall(fetch(API_URL + '?action=list&summary=portal', { cache: 'no-cache' })).then(data => {
+      allItems = data.items;
+      portalFileCount = data.fileCount;
+      setAdmin(!!data.admin, data.user);
+      loaded = true;
+      renderPortal();
+    });
+    await Promise.allSettled([summary, subwebRefresh(true)]);
+    return;
+  }
   try { allItems = await dbSelect(); } catch (e) { /* portal tetap tampil tanpa angka materi */ }
   loaded = true;
   await subwebRefresh(true);
@@ -2473,7 +2492,8 @@ function renderHome() {
   const recent = allItems.filter(i => !i.is_folder && i.folder_id && Date.now() - new Date(i.created_at).getTime() < 14 * DAY)
     .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 5);
   document.getElementById('recentSection').hidden = !recent.length;
-  document.getElementById('recentList').innerHTML = recent.map(i => rowHtml(i, { showPath: true })).join('');
+  const recentOptions = { showPath: true, paths: new Map() };
+  document.getElementById('recentList').innerHTML = recent.map(i => rowHtml(i, recentOptions)).join('');
 }
 
 function renderFiles() {
@@ -2513,7 +2533,12 @@ function renderFiles() {
           !manage && canEdit() ? `<a class="btn primary" href="?page=upload${cur ? '&f=' + encodeURIComponent(cur.id) : ''}">Upload ke folder ini</a>` : '');
     return;
   }
-  body.innerHTML = items.map(item => rowHtml(item, { manage, showPath: !!q })).join('');
+  const childCounts = new Map();
+  if (hasFolder) {
+    for (const item of allItems) childCounts.set(item.folder_id, (childCounts.get(item.folder_id) || 0) + 1);
+  }
+  const options = { manage, showPath: !!q, childCounts, paths: new Map() };
+  body.innerHTML = items.map(item => rowHtml(item, options)).join('');
 }
 
 function showVideoModal() {
@@ -3159,9 +3184,16 @@ function isTentirFolder(name) {
 }
 function quizSources(folderId, { tentir = false } = {}) {
   const out = [], seen = new Set();
+  const children = new Map();
+  for (const item of allItems) {
+    const parent = item.folder_id || null;
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(item);
+  }
   const walk = (fid, depth, inTentir) => {
-    for (const c of allItems) {
-      if ((c.folder_id || null) !== fid || seen.has(c.id)) continue;
+    for (const c of children.get(fid) || []) {
+      if (out.length >= 40) return;
+      if (seen.has(c.id)) continue;
       seen.add(c.id);
       // blangko / formulir kosong tidak berisi materi → tidak perlu diunduh
       if (c.is_folder) {

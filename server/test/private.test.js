@@ -57,6 +57,12 @@ test('admin area: separate list, folders, uploads; files open only for admins', 
   assert.deepEqual(names(await list('', cookie)), ['Reserse', 'modul.pdf']);
   assert.deepEqual(names(await list('admin')), ['Soal ujian', 'kunci jawaban.pdf']);
 
+  for (const headers of [{}, { Cookie: cookie }]) {
+    const summary = await (await fetch(base + '/api?summary=portal', { headers })).json();
+    assert.deepEqual(summary.items.map(folder => folder.id), [pub.id]);
+    assert.equal(summary.fileCount, 1);
+  }
+
   // the file itself: admins only, never cached by shared caches
   const item = (await list('admin')).data.items.find(i => i.id === up.id);
   const fileUrl = base + item.src;

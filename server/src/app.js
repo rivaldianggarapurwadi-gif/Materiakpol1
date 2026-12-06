@@ -118,6 +118,12 @@ export function createApp() {
     // space=admin: hanya Materi Admin (khusus admin); selain itu hanya materi umum
     const admin = req.query.space === 'admin';
     if (admin && !user) return res.status(401).json({ ok: false, error: 'Silakan masuk sebagai admin' });
+    if (!admin && req.query.summary === 'portal') {
+      const publicIds = PRIVATE_PREFIX + '*';
+      const roots = db.prepare('SELECT id, name, is_folder, folder_id FROM items WHERE is_folder = 1 AND folder_id IS NULL AND id NOT GLOB ?').all(publicIds);
+      const { count } = db.prepare('SELECT COUNT(*) AS count FROM items WHERE is_folder = 0 AND id NOT GLOB ?').get(publicIds);
+      return res.json({ ok: true, admin: !!user, user: user || null, items: roots, fileCount: count });
+    }
     res.json({ ok: true, version: API_VERSION, admin: !!user, user: user || null,
       items: items.all().filter(i => isPrivate(i.id) === admin).map(toApi) });
   });
