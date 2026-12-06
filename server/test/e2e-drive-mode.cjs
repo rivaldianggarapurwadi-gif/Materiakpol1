@@ -89,7 +89,7 @@ const step = async (name, fn) => { process.stdout.write(`• ${name} ... `); awa
       await page.waitForFunction(s => { const i = document.querySelector(s); return i && i.complete && i.naturalWidth > 0; }, img);
     await shot(page, 'drive-home', true);
   });
-  await step('folder link works at the GitHub Pages sub-path; Office file shows the open-in-new-tab card', async () => {
+  await step('folder link works at the GitHub Pages sub-path; Office and PDF rows have new-tab links', async () => {
     await page.click('.mapel-card:has(.mapel-name:text-is("reserse"))');
     await page.waitForSelector('#folderTitle:text-is("reserse")');
     assert.ok(page.url().startsWith(SITE + '?f=f1'), page.url());
@@ -97,13 +97,14 @@ const step = async (name, fn) => { process.stdout.write(`• ${name} ... `); awa
     assert.equal(await page.locator('#fileListBody button[title="Ganti nama"]').count(), 0);
     await page.click('#fileListBody .file-name:text-is("Penyidikan Tindak Pidana.pptx")');
     await page.waitForSelector('.office-preview .k-sticker');
-    assert.match(await page.getAttribute('.office-preview a.btn', 'href'), /drive\.google\.com\/file\/d\/D-a1\/view/);
+    assert.equal(await page.getAttribute('.file-item[data-id="a1"] a[target="_blank"]', 'href'), 'https://drive.google.com/file/d/D-a1/view');
+    assert.equal(await page.locator('#viewerOverlay a[target="_blank"]').count(), 0);
     await shot(page, 'drive-office');
     await page.click('#viewerCloseBtn');
     await page.click('#fileListBody .file-name:text-is("Hukum Acara Pidana.pdf")');
     assert.match(await page.getAttribute('#viewerBody iframe', 'src'), /drive\.google\.com\/file\/d\/D-a2\/preview/);
-    assert.equal(await page.getAttribute('#viewerNewTab', 'href'), 'https://drive.google.com/file/d/D-a2/view');
-    assert.equal(await page.getAttribute('#viewerNewTab', 'target'), '_blank');
+    assert.equal(await page.getAttribute('.file-item[data-id="a2"] a[title="Buka di tab baru"]', 'href'), 'https://drive.google.com/file/d/D-a2/view');
+    assert.equal(await page.getAttribute('.file-item[data-id="a2"] a[title="Buka di tab baru"]', 'target'), '_blank');
     await page.click('#viewerCloseBtn');
     await page.goBack();
     await page.waitForSelector('#mapelGrid .mapel-card');

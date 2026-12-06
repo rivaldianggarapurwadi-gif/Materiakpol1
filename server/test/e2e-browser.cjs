@@ -131,10 +131,20 @@ const step = async (name, fn) => {
     await page.waitForFunction(() => !document.querySelector('#fileListBody .proc-badge'), null, { timeout: 240000 });
   });
 
+  await step('video opens in a new tab directly from its file row', async () => {
+    const link = row(page, 'Latihan Baris.mp4').locator('a[title="Buka di tab baru"]');
+    const expected = new URL(await link.getAttribute('href'), BASE);
+    const [videoTab] = await Promise.all([page.waitForEvent('popup'), link.click()]);
+    await videoTab.waitForSelector('#watch.open video');
+    assert.equal(videoTab.url(), expected.href);
+    assert.equal(await page.locator('#watch.open').count(), 0);
+    await videoTab.close();
+  });
+
   await step('PDF renders with pdf.js', async () => {
     await page.click('.file-name:text-is("Modul Hukum.pdf")');
     await page.waitForSelector('.pdf-page canvas', { timeout: 30000 });
-    const link = page.getByRole('link', { name: 'Buka di tab baru' });
+    const link = row(page, 'Modul Hukum.pdf').locator('a[title="Buka di tab baru"]');
     assert.equal(await link.getAttribute('target'), '_blank');
     const response = await page.request.get(new URL(await link.getAttribute('href'), BASE).href);
     assert.ok(response.ok());
@@ -146,7 +156,7 @@ const step = async (name, fn) => {
   await step('Word file previews as PDF', async () => {
     await page.click('.file-name:text-is("Modul Hukum.docx")');
     await page.waitForSelector('.pdf-page canvas', { timeout: 30000 });
-    const link = page.getByRole('link', { name: 'Buka di tab baru' });
+    const link = row(page, 'Modul Hukum.docx').locator('a[title="Buka di tab baru"]');
     assert.equal(await link.getAttribute('target'), '_blank');
     const response = await page.request.get(new URL(await link.getAttribute('href'), BASE).href);
     assert.ok(response.ok());
@@ -201,14 +211,6 @@ const step = async (name, fn) => {
     await course.locator('a.btn').click();
     await page.waitForFunction(() => { const v = document.querySelector('#player video'); return v && v.currentTime > 1; }, null, { timeout: 30000 });
     videoId = await page.evaluate(() => decodeURIComponent(location.hash.slice(3)));
-    const [videoTab] = await Promise.all([
-      page.waitForEvent('popup'),
-      page.locator('#wNewTab').click(),
-    ]);
-    await videoTab.waitForSelector('#watch.open video');
-    assert.equal(new URL(videoTab.url()).hash, '#v=' + encodeURIComponent(videoId));
-    assert.equal(await page.locator('#watch.open').count(), 1);
-    await videoTab.close();
     assert.ok(await page.evaluate(() => !!(W.hls && W.levels.length === 3)), 'hls.js with 720/480/360');
     await page.hover('#player');
     await page.click('#pSettings');
