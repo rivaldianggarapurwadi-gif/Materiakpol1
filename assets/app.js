@@ -1,6 +1,11 @@
 // Dua mode backend:
 //  - SERVER: server sendiri (folder server/, lihat server/PANDUAN.md). /config.js dari server mengisi AKPOL_SERVER = true.
 //  - Google Drive lewat Apps Script (GitHub Pages, lihat SETUP.md).
+
+// Fitur kuis dimatikan (tombol Kuis, Kuis Tentir dan "Latihan" di pembaca PDF disembunyikan).
+// Bank soal yang sudah ada tetap tersimpan di server. Menyalakan lagi: ganti menjadi true.
+const QUIZ_ENABLED = false;
+
 const SERVER = window.AKPOL_SERVER === true;
 
 // ——— Server Bahan Pelajaran: alamat internet (Tailscale Funnel) & alamat jaringan kampus ———
@@ -206,7 +211,7 @@ function helpMessage(who) {
 }
 function renderHelpContacts() { // mode Google Drive (tanpa server): kontak WhatsApp
   document.getElementById('helpSub').textContent = 'Chat Tim IT MS 60 lewat WhatsApp';
-  document.getElementById('helpBody').innerHTML = `<p class="help-text">Materi tidak bisa dibuka, video macet, kuis error, atau bingung cara pakainya? Pilih salah satu kontak:</p>
+  document.getElementById('helpBody').innerHTML = `<p class="help-text">Materi tidak bisa dibuka, video macet, atau bingung cara pakainya? Pilih salah satu kontak:</p>
     <div class="help-contacts">${HELP_CONTACTS.map(([name, wa]) =>
     `<a class="help-contact" href="https://wa.me/${wa}?text=${encodeURIComponent(helpMessage(name))}" target="_blank" rel="noopener">
       <span class="help-avatar" aria-hidden="true">${esc(name.split(' ').map(w => w[0]).join('').slice(0, 2))}</span>
@@ -237,7 +242,7 @@ function renderHelpUser() {
   document.getElementById('helpSub').textContent = 'Kirim pesan ke Tim IT MS 60';
   document.getElementById('helpBody').innerHTML = `
     ${t.messages.length ? `<div class="help-msgs">${helpBubbles(t.messages, false)}</div>` + (t.status === 'closed' ? '<p class="help-note">✅ Ditandai selesai oleh Tim IT. Kirim pesan lagi bila masih ada masalah.</p>' : '')
-      : '<p class="help-text">Materi tidak bisa dibuka, video macet, kuis error, atau bingung cara pakainya? Tulis di sini. Balasan Tim IT muncul di panel ini.</p>'}
+      : '<p class="help-text">Materi tidak bisa dibuka, video macet, atau bingung cara pakainya? Tulis di sini. Balasan Tim IT muncul di panel ini.</p>'}
     <form class="help-form" onsubmit="event.preventDefault(); helpSend()">
       ${t.messages.length ? '' : `<input class="help-name" id="helpName" maxlength="60" placeholder="Nama (boleh dikosongkan)" value="${esc(name)}" autocomplete="name">`}
       <textarea id="helpInput" rows="3" maxlength="2000" placeholder="Tulis pesanmu…" required></textarea>
@@ -872,9 +877,9 @@ function renderFolderHead() {
   document.getElementById('backBtn').setAttribute('aria-label', q ? 'Tutup hasil pencarian' : 'Kembali ke folder sebelumnya');
   document.getElementById('breadcrumb').hidden = !!q || !cur;
   document.getElementById('sortToggle').hidden = !!q;
-  document.getElementById('quizBtn').hidden = !(SERVER && !ADMIN_SPACE && cur && !q && (quizSources(cur.id).length || quizBankSlug(cur)));
+  document.getElementById('quizBtn').hidden = !(QUIZ_ENABLED && SERVER && !ADMIN_SPACE && cur && !q && (quizSources(cur.id).length || quizBankSlug(cur)));
   const mapel = currentPath[0];
-  document.getElementById('tentirQuizBtn').hidden = !(SERVER && !ADMIN_SPACE && mapel && !q && quizSources(mapel.id, { tentir: true }).length);
+  document.getElementById('tentirQuizBtn').hidden = !(QUIZ_ENABLED && SERVER && !ADMIN_SPACE && mapel && !q && quizSources(mapel.id, { tentir: true }).length);
   document.querySelectorAll('#sortToggle button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.sort === sortMode())));
   document.getElementById('folderKentung').innerHTML = q ? kentung('think', 88) : cur ? mapelArt(currentPath[0].name, 96) : '';
   const pj = !q && cur ? mapelPJ(currentPath[0].name) : [];
@@ -1306,7 +1311,7 @@ function renderPortal() {
       <a class="portal-card" href="?page=materi">
         ${kentung('study', 132, 'portal-art')}
         <span class="portal-kicker">SUB-WEB</span><b>Bahan Pelajaran</b>
-        <span class="portal-desc">Materi dosen, tentir, video pembelajaran, dan kuis latihan, rapi per mapel.</span>
+        <span class="portal-desc">Materi dosen, tentir, dan video pembelajaran, rapi per mapel.</span>
         <small>${loaded ? `${mapel} mapel · ${files} file` : 'Materi dan video tiap mapel'}</small>
         <span class="portal-go">Buka Bahan Pelajaran →</span>
       </a>
@@ -1358,7 +1363,7 @@ async function subwebRefresh(first = false) {
   try {
     await tugasLoad(!isAdmin);
     if (!TUGAS.published && !isAdmin) { // belum diterbitkan: taruna hanya melihat keterangan ini
-      el.innerHTML = stateCard('sleep', 'Sub-web Tugas belum dibuka', 'Tim Akademik masih menyiapkannya. Sementara itu, materi dan kuis tetap ada di Bahan Pelajaran.',
+      el.innerHTML = stateCard('sleep', 'Sub-web Tugas belum dibuka', 'Tim Akademik masih menyiapkannya. Sementara itu, materi tetap ada di Bahan Pelajaran.',
         '<a class="btn primary" href="?page=materi">Buka Bahan Pelajaran</a> <button class="btn" type="button" onclick="showLoginModal()">Masuk admin</button>');
       return;
     }
@@ -2150,6 +2155,7 @@ async function pdfPageText(page) {
   return joinTextItems(items);
 }
 async function startQuiz(opts = {}) {
+  if (!QUIZ_ENABLED) return;
   try {
     await loadScript('assets/quiz-screen.js?v=1');
     await runQuiz(opts);
@@ -2232,7 +2238,7 @@ async function renderPdf(body, url, item) {
           ${pdfSideBtn('search', 'search', 'Cari kata di materi (/)', 'Cari')}
           <button type="button" class="pdfr-btn pdfr-tool" id="pdfrMarkBtn" onclick="pdfToggleMark()" title="Tandai halaman ini (B)" aria-label="Tandai halaman ini" aria-pressed="false">${PDFR_ICON.mark}<span>Tandai</span></button>
           ${pdfSideBtn('notes', 'notes', 'Penanda & catatan', 'Catatan')}
-          ${learn ? `<button type="button" class="pdfr-btn pdfr-tool" onclick="startFileQuiz('${item.id}')" title="Latihan soal dari materi ini" aria-label="Latihan soal dari materi ini">${PDFR_ICON.quiz}<span>Latihan</span></button>` : ''}
+          ${learn && QUIZ_ENABLED ? `<button type="button" class="pdfr-btn pdfr-tool" onclick="startFileQuiz('${item.id}')" title="Latihan soal dari materi ini" aria-label="Latihan soal dari materi ini">${PDFR_ICON.quiz}<span>Latihan</span></button>` : ''}
           ${pdfBtn('focus', 'Mode fokus (layar penuh)', 'pdfFocus()')}
         </div>
       </div>
