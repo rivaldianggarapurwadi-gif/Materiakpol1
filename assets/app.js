@@ -102,6 +102,18 @@ function fmtSize(b) {
 }
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function getExt(n) { return (n.split('.').pop()||'').toLowerCase(); }
+// Ekstensi sebuah item: dari namanya; bila namanya tanpa ekstensi (file dari Google Drive), dari file yang disimpan
+// server (server memberi ekstensi sesuai isi file) atau dari jenis (mime) file.
+const MIME_EXT = { 'application/pdf': 'pdf', 'application/msword': 'doc', 'application/vnd.ms-powerpoint': 'ppt', 'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx', 'text/plain': 'txt', 'image/jpeg': 'jpg', 'image/png': 'png', 'audio/mpeg': 'mp3' };
+function itemExt(item) {
+  const name = String(item.name || '');
+  if (/\.[A-Za-z0-9]{1,5}$/.test(name)) return getExt(name);
+  const stored = decodeURIComponent(String(item.src || '').split('?')[0].split('/').pop() || '');
+  if (/\.[A-Za-z0-9]{1,5}$/.test(stored)) return getExt(stored);
+  return MIME_EXT[String(item.mime || '').split(';')[0].trim().toLowerCase()] || '';
+}
 const natCmp = new Intl.Collator('id', { numeric: true, sensitivity: 'base' }).compare; // "2 Rambu" sebelum "10 Laka"
 const DAY = 86400000;
 function isNew(item) { return !!item.created_at && Date.now() - new Date(item.created_at).getTime() < 3 * DAY; }
@@ -380,7 +392,7 @@ function hasFile(item) { return !!item && (SERVER ? !!item.src : !!item.drive_id
 function getFileType(item) {
   if (item.is_folder) return 'folder';
   if (isYoutube(item) || String(item.mime||'').startsWith('video/')) return 'vid';
-  const e = getExt(item.name);
+  const e = itemExt(item);
   if (['jpg','jpeg','png','gif','webp','svg','bmp','ico'].includes(e)) return 'img';
   if (e === 'pdf') return 'pdf';
   if (['mp4','mkv','avi','mov','webm','ogv'].includes(e)) return 'vid';
@@ -397,7 +409,7 @@ function getIconClass(item) {
   if (t === 'pdf') return 'pdf';
   if (t === 'vid') return 'vid';
   if (t === 'aud') return 'aud';
-  const e = getExt(item.name);
+  const e = itemExt(item);
   if (['ppt','pptx'].includes(e)) return 'ppt';
   if (['xls','xlsx','csv'].includes(e)) return 'xls';
   if (t === 'office' || t === 'txt') return 'doc';
@@ -407,7 +419,7 @@ function getIconClass(item) {
 const FOLDER_SVG = '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4h3.7c.7 0 1.3.3 1.8.8L12.4 6.3h6.1A2.5 2.5 0 0 1 21 8.8v8.7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>';
 function getIconLabel(item) {
   if (item.is_folder) return FOLDER_SVG;
-  const e = getExt(item.name);
+  const e = itemExt(item);
   const t = getFileType(item);
   if (t === 'img') return 'IMG';
   if (t === 'pdf') return 'PDF';
@@ -1915,7 +1927,7 @@ function openViewer(id) {
 
   const url = previewUrl(item);
   const ft = getFileType(item);
-  const ext = getExt(item.name);
+  const ext = itemExt(item);
 
   // Header
   document.getElementById('viewerTitle').textContent = item.name;
@@ -2090,7 +2102,7 @@ function quizQuoteHtml(src) {
 const quizTextCache = new Map();
 function quizFileUrl(it) {
   if (!it || it.is_folder || it.status === 'failed') return '';
-  const ft = getFileType(it), ext = getExt(it.name);
+  const ft = getFileType(it), ext = itemExt(it);
   if (ft === 'pdf' && it.src) return it.src;
   if (ft === 'office' && it.preview) return it.preview;
   if ((ext === 'txt' || ext === 'md') && it.src) return it.src;

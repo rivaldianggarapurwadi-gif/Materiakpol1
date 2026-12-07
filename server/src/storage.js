@@ -59,6 +59,49 @@ export function fileNameFor(name, mime) {
   return ext && !path.extname(n) ? n + '.' + ext : n;
 }
 
+// Real type of a file whose name and mime say nothing (e.g. "TENTIR ESSAY SABHARA A1" from Google Drive):
+// read the first bytes / zip directory. Returns a mime type, or '' when unknown.
+const SNIFF_ZIP = [['word/', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+  ['ppt/', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'],
+  ['xl/', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']];
+const SNIFF_OLE = [['WordDocument', 'application/msword'], ['PowerPoint Document', 'application/vnd.ms-powerpoint'],
+  ['Workbook', 'application/vnd.ms-excel'], ['Book', 'application/vnd.ms-excel']];
+export async function sniffMime(file) {
+  let fh;
+  try {
+    fh = await fsp.open(file, 'r');
+    const { size } = await fh.stat();
+    const head = Buffer.alloc(Math.min(size, 16));
+    await fh.read(head, 0, head.length, 0);
+    const tail = async n => { const b = Buffer.alloc(Math.min(size, n)); await fh.read(b, 0, b.length, size - b.length); return b; };
+    if (head.subarray(0, 5).toString('latin1') === '%PDF-') return 'application/pdf';
+    if (head.subarray(0, 4).toString('latin1') === 'PK\u0003\u0004') {
+      // Office files are zips; the central directory at the end lists word/, ppt/ or xl/
+      const t = (await tail(256 * 1024)).toString('latin1');
+      for (const [dir, mime] of SNIFF_ZIP) if (t.includes(dir)) return mime;
+      return 'application/zip';
+    }
+    if (head.subarray(0, 8).equals(Buffer.from('d0cf11e0a1b11ae1', 'hex'))) {
+      const b = Buffer.alloc(Math.min(size, 4 * 1024 * 1024));
+      await fh.read(b, 0, b.length, 0);
+      for (const [stream, mime] of SNIFF_OLE) if (b.includes(Buffer.from(stream, 'utf16le'))) return mime;
+      return '';
+    }
+    if (head.subarray(4, 8).toString('latin1') === 'ftyp') return 'video/mp4';
+    if (head[0] === 0xff && head[1] === 0xd8) return 'image/jpeg';
+    if (head.subarray(0, 4).equals(Buffer.from('89504e47', 'hex'))) return 'image/png';
+    return '';
+  } catch { return ''; }
+  finally { await fh?.close(); }
+}
+// The mime worth trusting for a file: the given one, unless it is empty/generic and the content says more.
+export async function realMime(file, name, mime) {
+  const m = String(mime || '').toLowerCase().split(';')[0].trim();
+  const generic = !m || m === 'application/octet-stream' || m === 'binary/octet-stream';
+  if (!generic || path.extname(String(name))) return mime || '';
+  return (await sniffMime(file)) || mime || '';
+}
+
 // Kind of a stored item: judged by the stored file name (which has an extension even when the original had none).
 export const itemKind = it => kindOf(it.file ? path.posix.basename(it.file) : it.name, it.mime);
 

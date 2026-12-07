@@ -8,7 +8,7 @@ import { Server as TusServer } from '@tus/server';
 import { FileStore } from '@tus/file-store';
 import { config } from './config.js';
 import { db, items, toApi, enqueue, uid, now, ID_RE } from './db.js';
-import { placeFile, kindOf, itemKind, trashItem, diskFree } from './storage.js';
+import { placeFile, realMime, kindOf, itemKind, trashItem, diskFree } from './storage.js';
 import { capMaster } from './hls-cap.js';
 import { aiEnabled, quizStore, generateQuestions, mergeQuestions, noNewReason, quizModel, QuizAiError, MAX_CHARS, MAX_PER_FILE, generateEssays, mergeEssays, MAX_ESSAYS_PER_FILE } from './ai-quiz.js';
 import { track, stats } from './stats.js';
@@ -49,6 +49,7 @@ const PRIORITY = { image: 0, office: 1, video: 10 };
 // Register a file that is already on disk at `srcPath` as a new item.
 export async function registerFile({ srcPath, name, mime, folderId, size, uploadId, source, id, createdAt }) {
   id = id || uid();
+  mime = await realMime(srcPath, name, mime); // file without extension and without a useful type: look at its content
   const file = await placeFile(srcPath, id, name, mime);
   const kind = kindOf(path.posix.basename(file), mime); // stored name has an extension even when the original had none
   const item = items.insert({

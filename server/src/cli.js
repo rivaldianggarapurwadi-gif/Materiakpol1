@@ -5,7 +5,7 @@ import readline from 'node:readline';
 import { config } from './config.js';
 import { db, items, enqueue } from './db.js';
 import { admins } from './auth.js';
-import { itemKind, fileNameFor, kindOf, purgeTrash, diskFree } from './storage.js';
+import { itemKind, fileNameFor, realMime, kindOf, purgeTrash, diskFree } from './storage.js';
 
 const HELP = `Materi AKPOL — perintah admin
 
@@ -94,6 +94,9 @@ async function main([cmd, ...args]) {
       for (const it of items.all()) {
         if (it.is_folder || !it.file) continue;
         const base = path.posix.basename(it.file);
+        // no extension and no useful type: find out from the content (PDF / Word / PowerPoint / Excel / video…)
+        const mime = await realMime(path.join(config.mediaDir, it.file), base, it.mime);
+        if (mime !== it.mime) { items.update(it.id, { mime }); it.mime = mime; }
         const want = fileNameFor(base, it.mime);
         if (want === base) continue;
         const rel = path.posix.join(path.posix.dirname(it.file), want);
