@@ -1672,15 +1672,3 @@ a[data-sub="tugas"][hidden] { display: none !important; }
   #pageKentung:has(.portal-mascot) { top: -18px; right: 6px; }
   #pageKentung .portal-mascot { --k: 122px !important; }
 }
-
-/* Beranda Bahan Pelajaran: maskot stiker foto (lebar), menggantikan Kentung berdiri */
-.hero-panel { grid-template-columns: 250px minmax(0, 1fr) 188px; }
-.hero-kentung #heroImg { --k: 250px; }
-@media (max-width: 1000px) {
-  .hero-panel { grid-template-columns: 196px minmax(0, 1fr) 150px; }
-  .hero-kentung #heroImg { --k: 196px; }
-}
-@media (max-width: 720px) {
-  .hero-kentung { top: -24px; }
-  .hero-kentung #heroImg { --k: 140px; margin-right: 0; }
-}
