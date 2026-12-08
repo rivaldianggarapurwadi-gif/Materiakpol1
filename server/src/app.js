@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { pathToFileURL, fileURLToPath } from 'node:url';
 import express from 'express';
 import { Server as TusServer } from '@tus/server';
 import { FileStore } from '@tus/file-store';
@@ -188,6 +188,22 @@ export function createApp() {
   });
 
   // Caddy menanyakan ini sebelum menyajikan file Materi Admin
+  // Rekap Apel Taruna: halaman khusus admin. Belum masuk → ke portal dengan jendela masuk, lalu kembali ke sini.
+  const APEL_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'pages', 'rekap-apel');
+  const APEL_FILES = new Set(['bg.jpg', 'logo-ms.png', 'logo-akpol.png']);
+  app.get(['/rekap-apel', '/api/rekap-apel'], (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    if (!sessionUser(req.headers.cookie)) return res.redirect(302, '/?masuk=rekap-apel');
+    res.set('Content-Security-Policy', "frame-ancestors 'self'; object-src 'none'; base-uri 'self'");
+    res.sendFile(path.join(APEL_DIR, 'index.html'));
+  });
+  app.get(['/rekap-apel/:file', '/api/rekap-apel/:file'], (req, res) => {
+    if (!APEL_FILES.has(req.params.file)) return res.status(404).end();
+    if (!sessionUser(req.headers.cookie)) return res.status(403).end();
+    res.set('Cache-Control', 'private, max-age=86400');
+    res.sendFile(path.join(APEL_DIR, req.params.file));
+  });
+
   app.get('/api/private-check', (req, res) => {
     res.set('Cache-Control', 'no-store').status(sessionUser(req.headers.cookie) ? 204 : 403).end();
   });

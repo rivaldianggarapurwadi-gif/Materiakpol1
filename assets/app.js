@@ -599,10 +599,17 @@ async function loadStatsPage() {
 // ——— Admin (server sendiri): hanya admin yang boleh upload / pindah / hapus ———
 let isAdmin = !SERVER; // mode Google Drive: semua orang boleh (seperti sebelumnya)
 function canEdit() { return isAdmin; }
+// ?masuk=rekap-apel: halaman khusus admin meminta masuk dulu, lalu kembali ke halaman itu
+const AFTER_LOGIN = { 'rekap-apel': '/rekap-apel' }[new URLSearchParams(location.search).get('masuk')] || null;
+let afterLoginAsked = false;
 function setAdmin(on, user) {
   const changed = isAdmin !== on;
   isAdmin = on;
   document.body.classList.toggle('is-admin', on);
+  if (SERVER && AFTER_LOGIN) {
+    if (on) { location.replace(AFTER_LOGIN); return; }
+    if (!afterLoginAsked) { afterLoginAsked = true; setTimeout(() => { showLoginModal(); toast('Halaman Rekap Apel khusus admin — silakan masuk', 'info'); }, 0); }
+  }
   if (SERVER) document.getElementById('adminName').textContent = on ? 'Keluar (' + (user || 'admin') + ')' : 'Keluar';
   if (changed && currentView === 'stats') { if (statsBooted) loadStatsPage(); return; }
   if (SERVER) subwebLinks();
@@ -1240,6 +1247,7 @@ async function tugasLoad(mark = false) {
 function subwebLinks() {
   const show = TUGAS.published || (SERVER && isAdmin);
   document.querySelectorAll('a[data-sub="tugas"]').forEach(a => { a.hidden = !show; }); // hanya link (body juga memakai data-sub)
+  document.querySelectorAll('a[data-sub="apel"]').forEach(a => { a.hidden = !(SERVER && isAdmin); }); // Rekap Apel: khusus admin
 }
 // Tenggat dihitung dalam WIB; tanpa jam = sampai akhir hari itu
 function tugasDueAt(t) { return t.due ? new Date(`${t.due}T${t.dueTime || '23:59'}:00+07:00`) : null; }

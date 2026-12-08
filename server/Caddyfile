@@ -23,7 +23,8 @@
 		-Server
 	}
 
-	@api path /api /api/*
+	# Rekap Apel Taruna: halaman khusus admin, app yang memeriksa sesi admin
+	@api path /api /api/* /rekap-apel /rekap-apel/*
 	handle @api {
 		reverse_proxy app:3000
 	}
