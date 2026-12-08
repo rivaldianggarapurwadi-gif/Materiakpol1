@@ -924,7 +924,10 @@ function configurePage() {
     document.getElementById('pageSub').textContent = portal
       ? 'Pilih ruangnya: Bahan Pelajaran untuk belajar, Tugas untuk tahu apa yang harus dikumpulkan dan kapan.'
       : 'Semua tugas dari tiap mapel dan tenggatnya, dicatat Tim Akademik. Ketinggalan di kelas atau lupa? Cek di sini, lalu tandai yang sudah dikerjakan.';
-    document.getElementById('pageKentung').innerHTML = kentung(portal ? 'salute' : 'point', 150, 'k-bob');
+    // Maskot depan portal: stiker foto (assets/maskot-depan.webp); halaman Tugas tetap Kentung
+    document.getElementById('pageKentung').innerHTML = portal
+      ? '<img class="k-sticker k-bob portal-mascot" src="assets/maskot-depan.webp" srcset="assets/maskot-depan-s.webp 360w, assets/maskot-depan.webp 720w" sizes="230px" alt="" width="720" height="590" style="--k:230px" decoding="async" draggable="false">'
+      : kentung('point', 150, 'k-bob');
     document.title = portal ? 'Manggala Satya 60 — Portal Taruna' : 'Tugas — Manggala Satya 60';
     return;
   }
