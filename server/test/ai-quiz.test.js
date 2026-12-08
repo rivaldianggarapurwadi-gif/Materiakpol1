@@ -56,7 +56,7 @@ test('only good questions are kept', () => {
   const out = cleanQuestions([
     good,
     { ...good },                                                          // duplikat
-    { ...good, question: 'Pilihan kurang?', options: ['a', 'b', 'c'] },
+    { ...good, question: 'Pilihan kurang?', options: ['a', 'b'] },
     { ...good, question: 'Pilihan ganda ganda sama?', options: ['x', 'x', 'y', 'z'] },
     { ...good, question: 'Indeks jawaban salah ya?', answer: 4 },
     { ...good, question: 'Ada pilihan semua benar?', options: ['a', 'b', 'c', 'Semua jawaban benar'] },

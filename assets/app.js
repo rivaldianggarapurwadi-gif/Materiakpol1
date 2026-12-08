@@ -1,10 +1,8 @@
 // Dua mode backend:
 //  - SERVER: server sendiri (folder server/, lihat server/PANDUAN.md). /config.js dari server mengisi AKPOL_SERVER = true.
 //  - Google Drive lewat Apps Script (GitHub Pages, lihat SETUP.md).
-
-// Fitur kuis dimatikan (tombol Kuis, Kuis Tentir dan "Latihan" di pembaca PDF disembunyikan).
-// Bank soal yang sudah ada tetap tersimpan di server. Menyalakan lagi: ganti menjadi true.
-const QUIZ_ENABLED = false;
+// Fitur kuis (tombol Kuis, Kuis Tentir dan "Latihan" di pembaca PDF). false = disembunyikan; bank soal tetap tersimpan.
+const QUIZ_ENABLED = true;
 
 const SERVER = window.AKPOL_SERVER === true;
 
@@ -2160,7 +2158,7 @@ async function pdfPageText(page) {
 async function startQuiz(opts = {}) {
   if (!QUIZ_ENABLED) return;
   try {
-    await loadScript('assets/quiz-screen.js?v=1');
+    await loadScript('assets/quiz-screen.js?v=2');
     await runQuiz(opts);
   } catch (error) {
     toast('Kuis gagal dimuat. Coba lagi.', 'error');

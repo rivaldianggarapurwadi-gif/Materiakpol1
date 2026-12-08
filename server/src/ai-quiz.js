@@ -1,6 +1,8 @@
-// Soal kuis buatan AI (Claude). Admin meminta sekali per file; soal disimpan di database dan dipakai semua taruna.
-// Butuh ANTHROPIC_API_KEY di .env dan akses internet ke api.anthropic.com dari server.
+// Soal kuis buatan AI. Admin meminta sekali per file; soal disimpan di database dan dipakai semua taruna.
+// Pilihan ganda: NotebookLM (USEAPI_TOKEN, lewat useapi.net) atau Claude (ANTHROPIC_API_KEY).
+// Soal essay dan penilaian "file salah mapel" hanya ada di Claude.
 import { db, now } from './db.js';
+import { nlmEnabled, nlmQuiz, fromNlm, NlmError } from './notebooklm.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS quiz_ai (
@@ -21,7 +23,19 @@ for (const col of ['subject TEXT', 'subject_ok INTEGER', 'essays TEXT']) {
 export const quizModel = () => process.env.QUIZ_MODEL || 'claude-haiku-5-5';
 // Model yang mendukung model cadangan otomatis di server Anthropic bila permintaan ditolak (Haiku tidak)
 const hasFallback = m => /^claude-(opus|sonnet|fable|mythos)-/.test(m);
-export const aiEnabled = () => !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+export const claudeEnabled = () => !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+// Penyusun soal pilihan ganda: QUIZ_PROVIDER=notebooklm|claude; bila kosong, NotebookLM dipakai saat USEAPI_TOKEN terisi
+export function quizProvider() {
+  const want = String(process.env.QUIZ_PROVIDER || '').toLowerCase();
+  if (want === 'claude') return 'claude';
+  if (want === 'notebooklm' || nlmEnabled()) return 'notebooklm';
+  return 'claude';
+}
+export const providerName = () => quizProvider() === 'notebooklm' ? 'NotebookLM' : 'Claude';
+export const aiEnabled = () => quizProvider() === 'notebooklm' ? nlmEnabled() : claudeEnabled();
+export const essayEnabled = claudeEnabled;
+// Disimpan di kolom "model" bank soal
+export const questionSource = () => quizProvider() === 'notebooklm' ? 'notebooklm' : quizModel();
 // ± 80 halaman padat (< 100 ribu token, tarif termurah Haiku); lebih dari ini ditolak, bukan dipotong diam-diam
 export const MAX_CHARS = 300_000;
 
@@ -126,9 +140,9 @@ export function cleanQuestions(list, pageCount) {
     const question = String(q?.question || '').replace(/\s+/g, ' ').trim();
     const options = (Array.isArray(q?.options) ? q.options : []).map(o => String(o || '').replace(/\s+/g, ' ').trim());
     const answer = Number(q?.answer);
-    if (question.length < 10 || options.length !== 4 || options.some(o => !o)) continue;
-    if (new Set(options.map(o => o.toLowerCase())).size !== 4) continue;
-    if (!Number.isInteger(answer) || answer < 0 || answer > 3) continue;
+    if (question.length < 10 || options.length < 3 || options.length > 5 || options.some(o => !o)) continue;
+    if (new Set(options.map(o => o.toLowerCase())).size !== options.length) continue;
+    if (!Number.isInteger(answer) || answer < 0 || answer >= options.length) continue;
     if (options.some(o => /^(semua|tidak ada)\b.*\b(benar|salah|jawaban)\b/i.test(o))) continue;
     const key = question.toLowerCase();
     if (seen.has(key)) continue;
@@ -157,10 +171,11 @@ export const MAX_PER_FILE = 300;
 // Kalimat penjelasan bila tidak ada soal baru yang tersimpan
 export function noNewReason(out, dup) {
   if (out.skipped) return out.skipped;
-  if (!out.returned) return `Claude tidak menemukan bahan soal baru di materi ini (${out.chars.toLocaleString('id-ID')} huruf teks terbaca`
+  const who = providerName();
+  if (!out.returned) return `${who} tidak menemukan bahan soal baru di materi ini (${out.chars.toLocaleString('id-ID')} huruf teks terbaca`
     + (out.chars < 3000 ? ' — kemungkinan sebagian besar halaman berupa gambar/scan' : '') + ')';
-  if (!out.questions.length) return 'Soal dari Claude tidak memenuhi syarat (pilihan kurang atau kembar)';
-  if (dup) return 'Claude hanya mengulang soal yang sudah ada';
+  if (!out.questions.length) return `Soal dari ${who} tidak memenuhi syarat (pilihan kurang atau kembar)`;
+  if (dup) return `${who} hanya mengulang soal yang sudah ada`;
   return 'Tidak ada soal baru';
 }
 export function mergeQuestions(old, fresh) {
@@ -197,10 +212,11 @@ async function callClaude(request, create) {
 
 // avoid: soal yang sudah ada di bank (Claude diminta membuat yang berbeda)
 // mapel: mapel tempat file disimpan · mapels: semua mapel (untuk menilai apakah file salah folder)
-export async function generateQuestions({ name, pages, avoid = [], retry = false, mapel = '', mapels = [], path = '' }, { create } = {}) {
+export async function generateQuestions({ name, pages, avoid = [], retry = false, mapel = '', mapels = [], path = '' }, { create, fetchImpl, pollMs } = {}) {
   const text = pages.map((p, i) => `[Halaman ${i + 1}]\n${String(p || '').trim()}`).join('\n\n');
   const chars = pages.join('').replace(/\s+/g, '').length;
   if (chars < 200) return { questions: [], chars, skipped: 'Teks terlalu sedikit (kemungkinan hasil scan atau formulir)' };
+  if (quizProvider() === 'notebooklm') return notebookQuestions({ name, pages, text, chars, avoid, retry, mapel }, { fetchImpl, pollMs });
   const target = questionTarget();
   const request = {
     model: quizModel(),
@@ -231,6 +247,32 @@ export async function generateQuestions({ name, pages, avoid = [], retry = false
   return { questions: cleanQuestions(parsed.questions, pages.length), returned, chars, subject, subjectOk, usage: msg.usage };
 }
 
+
+// NotebookLM: kuis "lebih banyak soal" dari teks materi; perintah tambahan memaksa Bahasa Indonesia dan soal baru
+export const NLM_SYSTEM = `Kamu menyusun soal latihan pilihan ganda untuk taruna Akademi Kepolisian (AKPOL).
+Tulis SEMUA soal, pilihan jawaban, penjelasan (rationale), dan petunjuk (hint) dalam Bahasa Indonesia yang baku.
+Uji pemahaman bagian materi yang penting: pengertian, tugas dan wewenang, tahapan/prosedur, dasar hukum (pasal, undang-undang), unsur, syarat, prinsip, perbandingan konsep, dan penerapan dalam kasus.
+Setiap soal punya tepat satu jawaban benar dan 3 pengecoh yang masuk akal. Jangan memakai pilihan "semua benar" atau "tidak ada yang benar".
+Jangan menanyakan hal remeh: nama penyusun, tanggal dokumen, nomor halaman/slide, judul file, isi kolom formulir.
+Teks materi berasal dari ekstraksi PDF/PowerPoint dan bisa berantakan; pahami maksudnya dan tulis dengan ejaan yang benar.`;
+
+async function notebookQuestions({ name, pages, text, chars, avoid, retry, mapel }, opts) {
+  let instructions = NLM_SYSTEM + (mapel ? `\nMapel: ${mapel}.` : '');
+  if (avoid.length) {
+    instructions += `\nSoal berikut SUDAH ADA di bank soal. Buat soal BARU tentang bagian materi lain atau dari sudut lain; jangan mengulang atau sekadar mengubah kata soal ini`
+      + (retry ? ' (percobaan sebelumnya hanya mengulang soal lama)' : '') + ':\n';
+    // batas perintah useapi.net 10.000 huruf: soal terbaru didahulukan
+    for (const q of [...avoid].reverse()) {
+      const line = '- ' + q.slice(0, 200) + '\n';
+      if (instructions.length + line.length > 9800) break;
+      instructions += line;
+    }
+  }
+  let quiz;
+  try { quiz = await nlmQuiz({ title: name, text, instructions, quantity: 'more' }, opts); }
+  catch (e) { if (e instanceof NlmError) throw new QuizAiError(e.message); throw e; }
+  return { questions: cleanQuestions(fromNlm(quiz, pages), pages.length), returned: quiz.length, chars, subject: null, subjectOk: null };
+}
 
 // ——— Soal essay ———
 const ESSAY_SYSTEM = `Kamu adalah dosen Akademi Kepolisian (AKPOL) yang menyusun soal latihan ESSAY (uraian) untuk taruna.

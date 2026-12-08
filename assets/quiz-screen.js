@@ -96,7 +96,7 @@ async function runQuiz(opts = {}) {
     const token = ++QUIZ.token;
     const ai = await quizAiFetch(cur.id);
     if (token !== QUIZ.token || QUIZ.folder !== cur) return; // kuis folder lain sudah dibuka
-    QUIZ.aiOn = !!ai.ai; quizSetAi(ai.files);
+    QUIZ.aiOn = !!ai.ai; QUIZ.essayOn = !!(ai.essayAi ?? ai.ai); QUIZ.aiName = ai.aiName || 'AI'; quizSetAi(ai.files);
     QUIZ.bank = QUIZ.onlyFile || QUIZ.tentir ? null : await quizLoadBank(cur);
     // Soal AI sudah cukup → tidak perlu membaca semua PDF (jauh lebih cepat, terutama di HP)
     QUIZ.mode = quizModeSaved();
@@ -124,7 +124,7 @@ async function quizReadDocs(ov) {
 // Baris khusus admin: aktifkan / buat soal AI untuk file yang belum punya
 function quizAdminBar() {
   if (!SERVER || !isAdmin || !QUIZ.folder) return '';
-  if (!QUIZ.aiOn) return `<div class="quiz-admin">✨ <span>Soal AI belum aktif. Isi <code>ANTHROPIC_API_KEY</code> di <code>server/.env</code>, lalu jalankan ulang server.</span></div>`;
+  if (!QUIZ.aiOn) return `<div class="quiz-admin">✨ <span>Soal AI belum aktif. Isi <code>USEAPI_TOKEN</code> (NotebookLM) atau <code>ANTHROPIC_API_KEY</code> (Claude) di <code>server/.env</code>, lalu jalankan ulang server.</span></div>`;
   const wrong = QUIZ.ai.filter(f => f.subjectOk === false);
   const warn = wrong.length ? `<div class="quiz-admin quiz-warn">⚠️ <span>Menurut AI, isi file berikut <b>bukan materi ${esc(QUIZ.folder.name)}</b>, jadi soalnya tidak dipakai di kuis ini. Pindahkan file ke mapel yang benar, soalnya ikut pindah:<br>${wrong.map(f => `• ${esc(f.name)}${f.subject ? ` <small>(lebih cocok: ${esc(f.subject)})</small>` : ''}`).join('<br>')}</span></div>` : '';
   return warn + quizAdminBarMain();
@@ -156,7 +156,7 @@ async function quizMakeAi(mode = 'missing') {
   try {
     for (let k = 0; k < files.length && !ov.hidden; k++) {
       const f = files[k];
-      quizShow(stateCard('study', more ? 'Claude sedang menambah soal baru…' : 'Claude sedang menyusun soal…', `File ${k + 1} dari ${files.length}<br><small>${esc(f.name)}</small><br><small>± 1 menit per file. Jangan tutup halaman ini.</small>`));
+      quizShow(stateCard('study', more ? `${QUIZ.aiName} sedang menambah soal baru…` : `${QUIZ.aiName} sedang menyusun soal…`, `File ${k + 1} dari ${files.length}<br><small>${esc(f.name)}</small><br><small>${QUIZ.aiName === 'NotebookLM' ? '± 1–3' : '± 1'} menit per file. Jangan tutup halaman ini.</small>`));
       try {
         const pages = await quizPages(f);
         const r = await apiCall(fetch('api/quiz', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: f.id, pages, more }) }));
@@ -167,11 +167,11 @@ async function quizMakeAi(mode = 'missing') {
         else if (more && !r.added) errors.push({ name: f.name, error: r.reason || 'Tidak ada soal baru yang berbeda dari soal lama' });
       } catch (e) {
         errors.push({ name: f.name, error: e.message });
-        if (e.status === 400 && /ANTHROPIC_API_KEY/.test(e.message) || e.status === 401) break; // percuma lanjut
+        if (e.status === 400 && /USEAPI_TOKEN|ANTHROPIC_API_KEY/.test(e.message) || e.status === 401 || /Batas pemakaian|keluar \(signed out\)|ditolak useapi/.test(e.message)) break; // percuma lanjut
       }
     }
     const ai = await quizAiFetch(QUIZ.folder.id);
-    QUIZ.aiOn = !!ai.ai; quizSetAi(ai.files);
+    QUIZ.aiOn = !!ai.ai; QUIZ.essayOn = !!(ai.essayAi ?? ai.ai); QUIZ.aiName = ai.aiName || 'AI'; quizSetAi(ai.files);
   } finally { QUIZ.busy = false; }
   if (ov.hidden) return;
   if (errors.length) {
@@ -481,7 +481,7 @@ const essayAnswerHtml = t => String(t).split('\n').map(l => /^(\d\. [A-Z].*|Kesi
   : l.startsWith('Inti jawaban:') ? `<b>Inti jawaban:</b>${esc(l.slice(13))}` : esc(l)).join('\n');
 function essayAdminBar() {
   if (!SERVER || !isAdmin || !QUIZ.folder) return '';
-  if (!QUIZ.aiOn) return `<div class="quiz-admin">✨ <span>Soal essay AI belum aktif. Isi <code>ANTHROPIC_API_KEY</code> di <code>server/.env</code>, lalu jalankan ulang server.</span></div>`;
+  if (!QUIZ.essayOn) return `<div class="quiz-admin">✨ <span>Soal essay AI butuh Claude. Isi <code>ANTHROPIC_API_KEY</code> di <code>server/.env</code>, lalu jalankan ulang server.</span></div>`;
   const n = essayPool().length;
   return `<div class="quiz-admin">✨ <span>${n ? `${n} soal essay tersimpan untuk folder ini.` : 'Belum ada soal essay untuk folder ini.'} Claude menyusun ± 8 soal essay per file materi (berbayar, sekali per tekan).</span>
     <button class="btn small gold" type="button" onclick="quizMakeEssays()">${n ? 'Tambah soal essay AI' : 'Buat soal essay AI'}</button></div>`;
@@ -594,7 +594,7 @@ async function quizMakeEssays() {
       }
     }
     const ai = await quizAiFetch(QUIZ.folder.id);
-    QUIZ.aiOn = !!ai.ai; quizSetAi(ai.files);
+    QUIZ.aiOn = !!ai.ai; QUIZ.essayOn = !!(ai.essayAi ?? ai.ai); QUIZ.aiName = ai.aiName || 'AI'; quizSetAi(ai.files);
   } finally { QUIZ.busy = false; }
   if (ov.hidden) return;
   if (errors.length) {

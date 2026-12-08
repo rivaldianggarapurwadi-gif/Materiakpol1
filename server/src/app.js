@@ -10,7 +10,7 @@ import { config } from './config.js';
 import { db, items, toApi, enqueue, uid, now, ID_RE } from './db.js';
 import { placeFile, realMime, kindOf, itemKind, trashItem, diskFree } from './storage.js';
 import { capMaster } from './hls-cap.js';
-import { aiEnabled, quizStore, generateQuestions, mergeQuestions, noNewReason, quizModel, QuizAiError, MAX_CHARS, MAX_PER_FILE, generateEssays, mergeEssays, MAX_ESSAYS_PER_FILE } from './ai-quiz.js';
+import { aiEnabled, essayEnabled, providerName, questionSource, quizStore, generateQuestions, mergeQuestions, noNewReason, quizModel, QuizAiError, MAX_CHARS, MAX_PER_FILE, generateEssays, mergeEssays, MAX_ESSAYS_PER_FILE } from './ai-quiz.js';
 import { track, stats } from './stats.js';
 import { userSend, userThread, inbox, adminThread, adminReply, adminSetStatus, HelpError } from './messages.js';
 import { listTugas, setDone, saveTugas, deleteTugas, remindTugas, closeTugas, setPublished, TugasError } from './tugas.js';
@@ -197,7 +197,7 @@ export function createApp() {
     const files = items.subtree(String(req.query.folder || '')).filter(i => !i.is_folder);
     const byId = new Map(files.map(f => [f.id, f]));
     res.set('Cache-Control', 'no-store').json({
-      ok: true, ai: aiEnabled(),
+      ok: true, ai: aiEnabled(), essayAi: essayEnabled(), aiName: aiEnabled() ? providerName() : null,
       files: quizStore.many([...byId.keys()]).map(r => ({ id: r.item_id, name: byId.get(r.item_id).name, questions: r.questions, essays: r.essays, subject: r.subject, subjectOk: r.subject_ok })),
     });
   });
@@ -206,8 +206,10 @@ export function createApp() {
     const fail = (status, error) => res.status(status).json({ ok: false, error });
     try {
       if (!sessionUser(req.headers.cookie)) return fail(401, 'Silakan masuk sebagai admin');
-      if (!aiEnabled()) return fail(400, 'Soal AI belum aktif: isi ANTHROPIC_API_KEY di server/.env lalu jalankan ulang server');
       const b = req.body || {};
+      if (b.kind === 'essay' ? !essayEnabled() : !aiEnabled()) return fail(400, b.kind === 'essay'
+        ? 'Soal essay AI butuh Claude: isi ANTHROPIC_API_KEY di server/.env lalu jalankan ulang server'
+        : 'Soal AI belum aktif: isi USEAPI_TOKEN (NotebookLM) atau ANTHROPIC_API_KEY (Claude) di server/.env lalu jalankan ulang server');
       const item = items.get(String(b.id || ''));
       if (!item || item.is_folder) return fail(400, 'File tidak ditemukan');
       const pages = Array.isArray(b.pages) ? b.pages.slice(0, 200).map(p => String(p ?? '')) : null;
@@ -236,7 +238,7 @@ export function createApp() {
           merged = mergeQuestions(old, out.questions);
         }
         const { all, added } = merged;
-        quizStore.put(item.id, quizModel(), all, out.chars, out.subject, out.subjectOk);
+        quizStore.put(item.id, questionSource(), all, out.chars, out.subject, out.subjectOk);
         res.json({ ok: true, count: all.length, added, subject: out.subject, subjectOk: out.subjectOk, skipped: out.skipped || null, reason: added ? null : noNewReason(out, out.questions.length > 0) });
       } finally { generating.delete(item.id); }
     } catch (e) {
