@@ -1665,10 +1665,3 @@ a[data-sub="tugas"][hidden] { display: none !important; }
   .folder-head .breadcrumb-item.active, .folder-head .breadcrumb-sep:has(+ .breadcrumb-item.active) { display: none; }
   .folder-head .breadcrumb-item { font-size: 13px; }
 }
-
-/* Maskot depan portal: stiker foto, lebih lebar daripada stiker Kentung */
-#pageKentung .portal-mascot { margin: -46px -8px -30px 0; }
-@media (max-width: 720px) {
-  #pageKentung:has(.portal-mascot) { top: -18px; right: 6px; }
-  #pageKentung .portal-mascot { --k: 122px !important; }
-}
