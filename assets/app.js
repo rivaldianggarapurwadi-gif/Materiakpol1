@@ -3526,8 +3526,7 @@ const KENTUNG_LINES = [
   ['heart', 'Belajar bareng satu angkatan lebih seru.'],
   ['guitar', 'Selingi belajar dengan hal yang kamu suka.'],
 ];
-function setHeroMood(pose, text) {
-  $('heroBustSrc').srcset = 'assets/kentung/' + pose + '.webp';
+function setHeroMood(pose, text) { // maskot beranda kini stiker foto: gambarnya tetap, hanya kata-katanya berganti
   const bubble = $('heroBubble');
   bubble.textContent = text;
   for (const el of [bubble, $('heroImg')]) { el.classList.remove('k-pop'); void el.offsetWidth; el.classList.add('k-pop'); }

@@ -16,11 +16,11 @@ const DRIVE_API_URL = 'https://script.google.com/macros/s/AKfycbyJ1hvlyX0vDeKo_B
 <link rel="icon" type="image/png" href="assets/favicon-64.png">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
 <!-- Library kompresi video (dimuat hanya saat upload video) -->
-<script defer src="assets/app.js?v=4"></script>
+<script defer src="assets/app.js?v=5"></script>
 <script src="config.js"></script>
 <script type="importmap">{"imports":{"mediabunny":"https://cdn.jsdelivr.net/npm/mediabunny@1.65.2/dist/bundles/mediabunny.min.mjs"}}</script>
 <link rel="stylesheet" href="assets/base.css?v=1">
-<link rel="stylesheet" href="assets/theme.css?v=maskot-2">
+<link rel="stylesheet" href="assets/theme.css?v=maskot-4">
 </head>
 <body>
 <a class="skip-link" href="#library">Langsung ke materi</a>
@@ -76,7 +76,7 @@ const DRIVE_API_URL = 'https://script.google.com/macros/s/AKfycbyJ1hvlyX0vDeKo_B
     <button class="hero-kentung" id="heroKentungBtn" type="button" onclick="kentungSays()" aria-label="Kentung, ketuk untuk kata semangat">
       <picture>
         <source id="heroBustSrc" media="(max-width: 720px)">
-        <img class="k-sticker" id="heroImg" alt="" width="468" height="1000" fetchpriority="high" draggable="false">
+        <img class="k-sticker" id="heroImg" alt="" width="720" height="590" fetchpriority="high" draggable="false">
       </picture>
     </button>
     <div class="hero-copy">
@@ -110,8 +110,9 @@ const DRIVE_API_URL = 'https://script.google.com/macros/s/AKfycbyJ1hvlyX0vDeKo_B
   document.getElementById('heroBubble').textContent = mood[1];
   if (/[?&]page=(?!materi\b)/.test(location.search)) return; // beranda Bahan Pelajaran tidak tampil di halaman ini
   if (window.AKPOL_SERVER === true && !/[?&](page|f)=/.test(location.search) && !/^#v=/.test(location.hash)) return; // portal
-  document.getElementById('heroBustSrc').srcset = 'assets/kentung/' + mood[0] + '.webp';
-  document.getElementById('heroImg').src = 'assets/kentung/hello.webp';
+  // Maskot beranda Bahan Pelajaran: stiker foto (sama dengan portal)
+  document.getElementById('heroBustSrc').srcset = 'assets/maskot-depan-s.webp';
+  document.getElementById('heroImg').src = 'assets/maskot-depan.webp';
 })();
 </script>
 
