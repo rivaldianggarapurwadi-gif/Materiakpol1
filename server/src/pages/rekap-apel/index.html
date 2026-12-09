@@ -76,18 +76,19 @@ li{animation:geser .35s ease-out backwards}
 <header><div class="logos"><img alt="Logo Manggala Satya" src="rekap-apel/logo-ms.png"><img alt="Logo Akademi Kepolisian" src="rekap-apel/logo-akpol.png"></div><div style="min-width:0"><h1>Rekap Apel Taruna</h1><p>Akademi Kepolisian</p></div></header>
 <section>
  <h2>Data apel</h2>
- <label>Format laporan<select id="fmt"><option value="1">Format 1 — Tembusan: Wadanmentarsis, Kasubbag Bin, Kasubbag Min, Danyontar, Wadanyontar, Pawasmen</option><option value="2">Format 2 — Tembusan: Gubernur Akpol, Wakil Gubernur, Dir Bintarlat, Danyontar, Wadanyontar, Dankitar</option></select></label>
- <label>Kegiatan<input id="jdl" placeholder="apel olahraga sore"></label>
+ <label>Format laporan<select id="fmt"><option value="1">Format 1 — Tembusan: Wadanmentarsis, Kasubbag Bin, Kasubbag Min, Danyontar, Wadanyontar, Pawasmen</option><option value="2">Format 2 — Tembusan: Gubernur Akpol, Wakil Gubernur, Dir Bintarlat, Danyontar, Wadanyontar, Dankitar</option><option value="3">Format 3 — Serah Terima Jaga Serambi (Tembusan: Wadanmentarsis, Kasubbag Bin, Kasubbag Min, Danyontar, Wadanyontar)</option><option value="4">Format 4 — Serah Terima Jaga Serambi (Tembusan: Gubernur Akpol, Wakil Gubernur, Dir Bintarlat, Danyontar, Wadanyontar, Dankitar)</option></select></label>
+ <label id="kegRow">Kegiatan<input id="jdl" placeholder="apel olahraga sore"></label>
+ <div class="g" id="jagaRow" hidden><label>Serah terima dari jaga serambi<select id="jdari"><option>pertama</option><option>kedua</option><option>ketiga</option><option>keempat</option><option>kelima</option><option>keenam</option></select></label><label>Kepada jaga serambi<select id="jke"><option>pertama</option><option>kedua</option><option>ketiga</option><option>keempat</option><option>kelima</option><option>keenam</option></select></label></div>
  <div class="g"><label>Tanggal<input type="date" id="tgl"></label><label>Satuan / Tingkat<input id="satuan" placeholder="TK.II/60/MS"></label><label hidden>Jabatan petugas<select id="jab"><option>TARPAGAYON</option><option>WATARPAGAYON</option></select></label><label hidden>Nama TARPAGAYON / WATARPAGAYON<input id="petugas"></label><label>Pawasyon 1 (pangkat, nama, gelar)<input id="yon1" placeholder="IPTU ALIF FADILLAH, S.Tr.K"></label><label>Pawasyon 2 (pangkat, nama, gelar)<input id="yon2" placeholder="IPDA QORIA ASPRIANTO S.H."></label><label hidden>Nama PAWASMEN<input id="men"></label></div>
 </section>
-<section>
+<section class="hitungan">
  <h2>Jumlah taruna</h2>
  <div class="g num"><label>Jumlah keseluruhan<input type="number" id="jml" min="0" inputmode="numeric"></label><label>Kurang<input type="number" id="krg" min="0" inputmode="numeric"></label><label>Hadir (otomatis)<output id="hdr">–</output></label></div>
  <div class="bar" aria-hidden="true"><i id="isi"></i></div>
  <p class="persen" id="persen"></p>
  <p class="msg" id="cek" role="status"></p>
 </section>
-<section>
+<section class="hitungan">
  <h2>Keterangan tidak hadir</h2>
  <form id="f" class="g">
   <label>Jumlah<input type="number" id="n" min="1" step="1" required inputmode="numeric"></label>
@@ -113,6 +114,7 @@ li{animation:geser .35s ease-out backwards}
 const $=id=>document.getElementById(id),K='rekapApelTaruna';
 // JANGAN DIUBAH: daftar tembusan resmi per format
 const TEMBUSAN={1:['*1. Wadanmentarsis*','*2. Kasubbag Bin*','*3. Kasubbag Min*','*4. Danyontar TK. II/60/MS*','*5. Wadanyontar TK.II/60/MS*','*6. Pawasmen*'],
+ 3:['*1. Wadanmentarsis*','*2. Kasubbag Bin*','*3. Kasubbag Min*','*4. Danyontar TK. II/60/MS*','*5. Wadanyontar TK.II/60/MS*'],
  2:['*1. Gubernur Akpol*','*2. Wakil Gubernur Akpol*','*3. Dir Bintarlat Akpol*','*4. Danyontar TK. II/60/MS*','*5. Wadanyontar TK.II/60/MS*','*6. Dankitar TK.II/60/MS*']};
 let db={},info={};
 try{const s=JSON.parse(localStorage.getItem(K));if(s){db=s.db||{};info=s.info||{}}}catch(e){}
@@ -146,13 +148,19 @@ function draw(){
  // Format laporan WhatsApp. TEMBUSAN tidak boleh diubah: teksnya tetap persis seperti ini.
  const sat=$('satuan').value.trim()||'TK.II/60/MS',keg=jd||'apel olahraga sore';
  const jam=new Date().getHours(),waktu=/pagi|siang|sore|malam/i.exec(keg)?.[0].toLowerCase()||(jam<11?'pagi':jam<15?'siang':jam<18?'sore':'malam');
- const fmt=$('fmt').value==='2'?2:1;
+ const fmt=[1,2,3,4].includes(+$('fmt').value)?+$('fmt').value:1,serah=fmt>=3;
+ document.querySelectorAll('.hitungan').forEach(x=>x.hidden=serah);$('kegRow').hidden=serah;$('jagaRow').hidden=!serah;
+ const tanda=`*Pawasyon ${sat}*`,ttd=[tanda,`*1. ${$('yon1').value.trim()||'-'}*`,`*2. ${$('yon2').value.trim()||'-'}*`];
+ if(serah){const w3=jam<11?'pagi':jam<15?'siang':jam<18?'sore':'malam',W=w3[0].toUpperCase()+w3.slice(1);
+  $('lap').value=['Kepada:','*Yth.  Danmentarsis Ditbintarlat*','','Perihal :',`*Taruna ${sat} Serah Terima Jaga Serambi*`,'','Tembusan :',...(fmt===4?TEMBUSAN[2]:TEMBUSAN[3]),'',
+  `Selamat ${W} Komandan `,`*Mohon izin melaporkan Taruna  ${sat}  Melaksanakan serah terima jaga serambi ${$('jdari').value} kepada jaga serambi ${$('jke').value}*  `,'','',
+  'Demikian yang dapat dilaporkan Komandan.','(Dokumentasi terlampir)','Terima kasih','','',...ttd].join('\n');return}
  $('lap').value=['Kepada:','*Yth.  Danmentarsis Ditbintarlat*','','Perihal :',`*Taruna ${sat} Pelaksanaan ${keg}*`,'','Tembusan :',...TEMBUSAN[fmt],'',
  `Selamat ${waktu} Komandan `,`*Mohon izin melaporkan Taruna  ${sat}  Melaksanakan ${keg}*`,'*Dengan Keterangan*',
  `Jumlah :${d.jml===''?'-':d.jml}`,`Kurang :${d.krg===''?'-':d.krg}`,`Hadir :${hd??'-'}`,'Ket',
  ...(d.list.length?d.list.map(t=>`${t.jenis} :${t.n||1}`):[+d.krg>0?'Belum diisi':'Nihil']),
  '',...(fmt===1?['']:[]),'Demikian yang dapat dilaporkan Komandan.','(Dokumentasi terlampir)','Terima kasih','','',
- `*Pawasyon ${sat}*`,`*1. ${$('yon1').value.trim()||'-'}*`,`*2. ${$('yon2').value.trim()||'-'}*`].join('\n');
+ ...ttd].join('\n');
 }
 function load(){const d=get();$('jml').value=d.jml;$('krg').value=d.krg;$('st').textContent='';draw()}
 ['jml','krg'].forEach(i=>$(i).oninput=()=>{edit()[i]=$(i).value;save();draw()});
@@ -161,7 +169,10 @@ $('tgl').onchange=load;
 $('jab').onchange=()=>{info.jab=$('jab').value;save();draw()};
 $('jdl').value=typeof info.judul==='string'?info.judul:'';
 $('jdl').oninput=()=>{info.judul=$('jdl').value;save();draw()};
-$('fmt').value=info.fmt==='2'?'2':'1';$('fmt').onchange=()=>{info.fmt=$('fmt').value;save();draw()};
+$('fmt').value=['1','2','3','4'].includes(info.fmt)?info.fmt:'1';
+$('jdari').value=info.jdari||'kedua';$('jke').value=info.jke||'ketiga';
+$('jdari').onchange=()=>{info.jdari=$('jdari').value;const o=[...$('jke').options],i=o.findIndex(x=>x.value===info.jdari);if(o[i+1]){$('jke').value=o[i+1].value;info.jke=$('jke').value}save();draw()};
+$('jke').onchange=()=>{info.jke=$('jke').value;save();draw()};$('fmt').onchange=()=>{info.fmt=$('fmt').value;save();draw()};
 let yakin;
 $('baru').onclick=()=>{const b=$('baru');if(!yakin){b.textContent='Tekan lagi untuk mengosongkan';yakin=setTimeout(()=>{yakin=0;b.textContent='Kosongkan isian'},3000);return}
  clearTimeout(yakin);yakin=0;b.textContent='Kosongkan isian';delete db[key()];save();load()};
@@ -185,16 +196,17 @@ function drawRw(){
   const del=document.createElement('button');del.type='button';del.textContent='Hapus';del.style.cssText='color:var(--bad)';let y;
   del.onclick=()=>{if(!y){del.textContent='Yakin hapus?';y=setTimeout(()=>{y=0;del.textContent='Hapus'},3000);return}rw=rw.filter(z=>z.id!==x.id);saveRw();drawRw()};
   top.append(t,del);
-  ang.className='ang';[['Jumlah',x.jml],['Kurang',x.krg],['Hadir',x.hdr]].forEach(([l,v])=>{const sp=document.createElement('span');sp.textContent=l+' '+v;ang.append(sp)});
+  ang.className='ang';(+x.fmt>=3?[]:[['Jumlah',x.jml],['Kurang',x.krg],['Hadir',x.hdr]]).forEach(([l,v])=>{const sp=document.createElement('span');sp.textContent=l+' '+v;ang.append(sp)});
   (x.list||[]).forEach(k=>{const sp=document.createElement('span');sp.textContent=k.jenis+' : '+(k.n||1);ang.append(sp)});
   sm.textContent='Lihat laporan lengkap';pre.textContent=x.teks;
   const cp=document.createElement('button');cp.type='button';cp.textContent='Salin';cp.onclick=()=>navigator.clipboard.writeText(x.teks).then(()=>cp.textContent='Tersalin').catch(()=>{const r=document.createRange();r.selectNodeContents(pre);const se=getSelection();se.removeAllRanges();se.addRange(r);cp.textContent='Teks dipilih'});
   det.append(sm,pre,cp);li.append(top,ang);li.append(det);return li}));
 }
 $('simpan').onclick=()=>{const d=get(),hd=hitung(d);
- if(hd===null){$('st').textContent='Isi jumlah keseluruhan dan kurang dengan benar sebelum menyimpan.';return}
+ if(hd===null&&+$('fmt').value<3){$('st').textContent='Isi jumlah keseluruhan dan kurang dengan benar sebelum menyimpan.';return}
  const teks=$('lap').value;if(rw[0]&&rw[0].teks===teks){$('st').textContent='Laporan ini sudah ada di riwayat.';return}
- rw.unshift({id:Date.now(),judul:$('jdl').value.trim(),tgl:$('tgl').value,satuan:$('satuan').value.trim(),jml:+d.jml,krg:+d.krg,hdr:hd,list:d.list.map(t=>({...t})),teks});
+ const f3=+$('fmt').value>=3;
+ rw.unshift({id:Date.now(),fmt:$('fmt').value,judul:f3?'Serah Terima Jaga Serambi':$('jdl').value.trim(),tgl:$('tgl').value,satuan:$('satuan').value.trim(),jml:+d.jml,krg:+d.krg,hdr:hd,list:d.list.map(t=>({...t})),teks});
  rw=rw.slice(0,200);saveRw();drawRw();$('st').textContent='Tersimpan di riwayat.'};
 drawRw();
 load();
