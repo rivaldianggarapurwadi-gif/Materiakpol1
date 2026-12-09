@@ -1843,11 +1843,34 @@ function fileNewTabUrl(item, type) {
 function previewUrl(item) { return `https://drive.google.com/file/d/${item.drive_id}/preview`; }
 function downloadUrl(item) { return SERVER ? item.src + '?dl=1' : `https://drive.google.com/uc?export=download&id=${item.drive_id}`; }
 
-function downloadItem(id) {
+// iPad/iPhone: Safari membuka PDF/PowerPoint di tab baru alih-alih menyimpannya (walau server mengirim "attachment").
+// Jadi file diambil dulu, lalu diserahkan sebagai unduhan → muncul pertanyaan "Download" dan file masuk ke app Files.
+const IOS_DEVICE = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const IOS_BLOB_MAX = 300 * 1024 * 1024; // lebih besar dari ini terlalu berat untuk memori iPad: pakai cara biasa
+function downloadName(item) {
+  const ext = typeof itemExt === 'function' ? itemExt(item) : '';
+  return ext && !new RegExp('\\.' + ext + '$', 'i').test(item.name) ? item.name + '.' + ext : item.name;
+}
+async function downloadItem(id) {
   const item = allItems.find(i=>i.id===id);
   if (!hasFile(item)) return;
   const a = document.createElement('a');
-  a.href = downloadUrl(item); a.download = item.name; a.target='_blank'; a.click();
+  const name = downloadName(item);
+  if (SERVER && IOS_DEVICE && (item.size || 0) <= IOS_BLOB_MAX) {
+    toast(`Mengunduh “${name}”…`, 'info');
+    try {
+      const r = await fetch(downloadUrl(item), { credentials: 'same-origin' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const blob = new Blob([await r.blob()], { type: 'application/octet-stream' }); // bukan PDF/PPT → Safari tidak membuka pratinjau
+      const url = URL.createObjectURL(blob);
+      a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      return;
+    } catch (e) { console.warn('Unduhan iPad gagal, memakai cara biasa', e); }
+  }
+  a.href = downloadUrl(item); a.download = name;
+  if (!SERVER || !IOS_DEVICE) a.target = '_blank';
+  a.click();
 }
 
 async function deleteItem(id) {
