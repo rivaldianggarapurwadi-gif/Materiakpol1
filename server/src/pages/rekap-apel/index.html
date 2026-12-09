@@ -76,8 +76,9 @@ li{animation:geser .35s ease-out backwards}
 <header><div class="logos"><img alt="Logo Manggala Satya" src="rekap-apel/logo-ms.png"><img alt="Logo Akademi Kepolisian" src="rekap-apel/logo-akpol.png"></div><div style="min-width:0"><h1>Rekap Apel Taruna</h1><p>Akademi Kepolisian</p></div></header>
 <section>
  <h2>Data apel</h2>
- <label>Judul laporan<input id="jdl" placeholder="cth. Laporan Apel Pagi"></label>
- <div class="g"><label>Tanggal<input type="date" id="tgl"></label><label>Satuan / Tingkat<input id="satuan" placeholder="cth. Tingkat II"></label><label>Jabatan petugas<select id="jab"><option>TARPAGAYON</option><option>WATARPAGAYON</option></select></label><label>Nama TARPAGAYON / WATARPAGAYON<input id="petugas"></label><label>Nama PAWASYON 1<input id="yon1"></label><label>Nama PAWASYON 2<input id="yon2"></label><label>Nama PAWASMEN<input id="men"></label></div>
+ <label>Format laporan<select id="fmt"><option value="1">Format 1 — Tembusan: Wadanmentarsis, Kasubbag Bin, Kasubbag Min, Danyontar, Wadanyontar, Pawasmen</option><option value="2">Format 2 — Tembusan: Gubernur Akpol, Wakil Gubernur, Dir Bintarlat, Danyontar, Wadanyontar, Dankitar</option></select></label>
+ <label>Kegiatan<input id="jdl" placeholder="apel olahraga sore"></label>
+ <div class="g"><label>Tanggal<input type="date" id="tgl"></label><label>Satuan / Tingkat<input id="satuan" placeholder="TK.II/60/MS"></label><label hidden>Jabatan petugas<select id="jab"><option>TARPAGAYON</option><option>WATARPAGAYON</option></select></label><label hidden>Nama TARPAGAYON / WATARPAGAYON<input id="petugas"></label><label>Pawasyon 1 (pangkat, nama, gelar)<input id="yon1" placeholder="IPTU ALIF FADILLAH, S.Tr.K"></label><label>Pawasyon 2 (pangkat, nama, gelar)<input id="yon2" placeholder="IPDA QORIA ASPRIANTO S.H."></label><label hidden>Nama PAWASMEN<input id="men"></label></div>
 </section>
 <section>
  <h2>Jumlah taruna</h2>
@@ -90,7 +91,7 @@ li{animation:geser .35s ease-out backwards}
  <h2>Keterangan tidak hadir</h2>
  <form id="f" class="g">
   <label>Jumlah<input type="number" id="n" min="1" step="1" required inputmode="numeric"></label>
-  <label>Keterangan<input id="jenis" list="saran" required placeholder="ketik keterangan"><datalist id="saran"><option>Sakit</option><option>Izin</option><option>Cuti</option><option>Dinas</option><option>Jaga</option><option>Tanpa Keterangan</option></datalist></label>
+  <label>Keterangan<input id="jenis" list="saran" required placeholder="ketik keterangan"><datalist id="saran"><option>Dinas</option><option>Dr</option><option>Fisio</option><option>RS</option><option>Tentir</option><option>Lemustar</option><option>Sakit</option><option>Izin</option><option>Cuti</option><option>Jaga</option><option>Tanpa Keterangan</option></datalist></label>
   <button type="button" class="main" id="tambah">Tambah ke daftar</button>
  </form>
  <p class="msg" id="salah" role="alert"></p>
@@ -110,10 +111,13 @@ li{animation:geser .35s ease-out backwards}
 </main>
 <script>
 const $=id=>document.getElementById(id),K='rekapApelTaruna';
+// JANGAN DIUBAH: daftar tembusan resmi per format
+const TEMBUSAN={1:['*1. Wadanmentarsis*','*2. Kasubbag Bin*','*3. Kasubbag Min*','*4. Danyontar TK. II/60/MS*','*5. Wadanyontar TK.II/60/MS*','*6. Pawasmen*'],
+ 2:['*1. Gubernur Akpol*','*2. Wakil Gubernur Akpol*','*3. Dir Bintarlat Akpol*','*4. Danyontar TK. II/60/MS*','*5. Wadanyontar TK.II/60/MS*','*6. Dankitar TK.II/60/MS*']};
 let db={},info={};
 try{const s=JSON.parse(localStorage.getItem(K));if(s){db=s.db||{};info=s.info||{}}}catch(e){}
 const n=new Date();$('tgl').value=new Date(n-n.getTimezoneOffset()*6e4).toISOString().slice(0,10);
-$('satuan').value=info.satuan||'';$('petugas').value=info.petugas||'';$('jab').value=info.jab||'TARPAGAYON';
+$('satuan').value=info.satuan||'TK.II/60/MS';$('petugas').value=info.petugas||'';$('jab').value=info.jab||'TARPAGAYON';
 const key=()=>$('tgl').value+'|'+$('satuan').value.trim().toLowerCase();
 const get=()=>db[key()]||{jml:'',krg:'',list:[]};
 const edit=()=>db[key()]||(db[key()]={jml:'',krg:'',list:[]});
@@ -139,12 +143,16 @@ function draw(){
   b.type='button';b.textContent='Hapus';b.onclick=()=>{edit().list.splice(i,1);save();draw()};li.append(s,b);return li}));
  if(!d.list.length){const li=document.createElement('li');li.textContent='Belum ada keterangan. Isi formulir di atas untuk menambahkan.';$('list').append(li)}
  const tg=$('tgl').value?new Date($('tgl').value+'T00:00').toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'}):'-';
- $('lap').value=[(jd||'Laporan Apel').toUpperCase(),'AKADEMI KEPOLISIAN','',`Hari/Tanggal : ${tg}`,`Satuan       : ${$('satuan').value||'-'}`,'',
- `Jumlah : ${d.jml===''?'-':d.jml}`,`Kurang : ${d.krg===''?'-':d.krg}`,`Hadir  : ${hd??'-'}`,'','Keterangan:',
- ...(d.list.length?d.list.map(t=>`- ${t.jenis} : ${t.n||1}`):['- Nihil']),
- '',`${$('jab').value} : ${$('petugas').value||'-'}`,
- `PAWASYON 1 : ${$('yon1').value||'-'}`,`PAWASYON 2 : ${$('yon2').value||'-'}`,`PAWASMEN : ${$('men').value||'-'}`].join('\n');
- if(!d.list.length&&+d.krg>0)$('lap').value=$('lap').value.replace('- Nihil','- Belum diisi');
+ // Format laporan WhatsApp. TEMBUSAN tidak boleh diubah: teksnya tetap persis seperti ini.
+ const sat=$('satuan').value.trim()||'TK.II/60/MS',keg=jd||'apel olahraga sore';
+ const jam=new Date().getHours(),waktu=/pagi|siang|sore|malam/i.exec(keg)?.[0].toLowerCase()||(jam<11?'pagi':jam<15?'siang':jam<18?'sore':'malam');
+ const fmt=$('fmt').value==='2'?2:1;
+ $('lap').value=['Kepada:','*Yth.  Danmentarsis Ditbintarlat*','','Perihal :',`*Taruna ${sat} Pelaksanaan ${keg}*`,'','Tembusan :',...TEMBUSAN[fmt],'',
+ `Selamat ${waktu} Komandan `,`*Mohon izin melaporkan Taruna  ${sat}  Melaksanakan ${keg}*`,'*Dengan Keterangan*',
+ `Jumlah :${d.jml===''?'-':d.jml}`,`Kurang :${d.krg===''?'-':d.krg}`,`Hadir :${hd??'-'}`,'Ket',
+ ...(d.list.length?d.list.map(t=>`${t.jenis} :${t.n||1}`):[+d.krg>0?'Belum diisi':'Nihil']),
+ '',...(fmt===1?['']:[]),'Demikian yang dapat dilaporkan Komandan.','(Dokumentasi terlampir)','Terima kasih','','',
+ `*Pawasyon ${sat}*`,`*1. ${$('yon1').value.trim()||'-'}*`,`*2. ${$('yon2').value.trim()||'-'}*`].join('\n');
 }
 function load(){const d=get();$('jml').value=d.jml;$('krg').value=d.krg;$('st').textContent='';draw()}
 ['jml','krg'].forEach(i=>$(i).oninput=()=>{edit()[i]=$(i).value;save();draw()});
@@ -153,6 +161,7 @@ $('tgl').onchange=load;
 $('jab').onchange=()=>{info.jab=$('jab').value;save();draw()};
 $('jdl').value=typeof info.judul==='string'?info.judul:'';
 $('jdl').oninput=()=>{info.judul=$('jdl').value;save();draw()};
+$('fmt').value=info.fmt==='2'?'2':'1';$('fmt').onchange=()=>{info.fmt=$('fmt').value;save();draw()};
 let yakin;
 $('baru').onclick=()=>{const b=$('baru');if(!yakin){b.textContent='Tekan lagi untuk mengosongkan';yakin=setTimeout(()=>{yakin=0;b.textContent='Kosongkan isian'},3000);return}
  clearTimeout(yakin);yakin=0;b.textContent='Kosongkan isian';delete db[key()];save();load()};
