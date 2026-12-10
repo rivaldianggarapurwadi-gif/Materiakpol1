@@ -10,6 +10,7 @@ import { config } from './config.js';
 import { db, items, toApi, enqueue, uid, now, ID_RE } from './db.js';
 import { placeFile, realMime, kindOf, itemKind, trashItem, diskFree } from './storage.js';
 import { capMaster } from './hls-cap.js';
+import { isCampusVisitor } from './campus.js';
 import { aiEnabled, essayEnabled, providerName, questionSource, quizStore, generateQuestions, mergeQuestions, noNewReason, quizModel, QuizAiError, MAX_CHARS, MAX_PER_FILE, generateEssays, mergeEssays, MAX_ESSAYS_PER_FILE } from './ai-quiz.js';
 import { track, stats } from './stats.js';
 import { userSend, userThread, inbox, adminThread, adminReply, adminSetStatus, HelpError } from './messages.js';
@@ -127,6 +128,14 @@ export function createApp() {
     }
     res.json({ ok: true, version: API_VERSION, admin: !!user, user: user || null,
       items: items.all().filter(i => isPrivate(i.id) === admin).map(toApi) });
+  });
+
+  // Pengunjung manggalasatya60.com yang ternyata di WiFi kampus → halaman pindah otomatis ke alamat kampus
+  app.get('/api/campus', async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    let campus = false;
+    try { campus = await isCampusVisitor(req.ip); } catch {}
+    res.json({ campus });
   });
 
   app.get('/api/health', async (req, res) => {

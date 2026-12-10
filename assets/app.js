@@ -10,23 +10,6 @@ const SERVER = window.AKPOL_SERVER === true;
 const PUBLIC_URL = typeof window.AKPOL_PUBLIC_URL === 'string' ? window.AKPOL_PUBLIC_URL : '';
 const CAMPUS_URL = typeof window.AKPOL_CAMPUS_URL === 'string' ? window.AKPOL_CAMPUS_URL : 'http://10.4.128.65/';
 const withPath = base => base.replace(/\/?$/, '/') + location.search.replace(/([?&])drive=1(&|$)/, '$1').replace(/[?&]$/, '') + location.hash;
-function hideCampusBanner() {
-  document.getElementById('campusBanner').hidden = true;
-  try { localStorage.setItem('akpol_campus_hide', String(Date.now())); } catch (e) {}
-}
-function showCampusBanner(text, button, base) {
-  let hidAt = 0;
-  try { hidAt = Number(localStorage.getItem('akpol_campus_hide') || 0); } catch (e) {}
-  if (Date.now() - hidAt < 7 * 24 * 3600 * 1000) return; // ditutup → muncul lagi setelah 7 hari
-  const banner = document.getElementById('campusBanner');
-  banner.querySelector('span').innerHTML = text;
-  const link = document.getElementById('campusLink');
-  link.textContent = button;
-  // Bawa halaman & video yang sedang dibuka (id materi sama setelah migrasi)
-  const go = () => { link.href = withPath(base); };
-  go(); window.addEventListener('hashchange', go); link.addEventListener('pointerdown', go); link.addEventListener('focus', go);
-  banner.hidden = false;
-}
 // Sudah di alamat kampus (IP jaringan AKPOL / kampus.* / localhost)? Maka tombol & banner tidak perlu.
 const ON_CAMPUS = (() => {
   const h = location.hostname;
@@ -45,27 +28,48 @@ const ON_CAMPUS = (() => {
   btn.addEventListener('focus', go);
   btn.hidden = false;
 })();
+// Di WiFi kampus? Pindah otomatis ke alamat kampus (lebih cepat, video lancar). Di luar kampus: tetap di sini.
+// Server mengenali WiFi kampus dari alamat internet pengunjung (sama dengan alamat internet kampus).
+const CAMPUS_TRY_KEY = 'akpol_campus_try';
+function autoCampus() {
+  if (!SERVER || ON_CAMPUS || !CAMPUS_URL) return;
+  const q = new URLSearchParams(location.search);
+  let st = {};
+  try {
+    if (q.get('internet') === '1') localStorage.setItem('akpol_campus_auto', 'off'); // pilihan pengguna: tetap versi internet
+    if (q.get('internet') === '0') localStorage.removeItem('akpol_campus_auto');
+    if (localStorage.getItem('akpol_campus_auto') === 'off') return;
+    st = JSON.parse(localStorage.getItem(CAMPUS_TRY_KEY) || '{}');
+  } catch (e) {}
+  const t = Date.now();
+  // Baru saja dipindah tapi kembali ke sini (alamat kampus tidak terbuka) → jangan coba lagi selama 6 jam
+  if (st.fail && t - st.fail < 6 * 3600e3) return;
+  if (st.at && t - st.at < 60e3) {
+    try { localStorage.setItem(CAMPUS_TRY_KEY, JSON.stringify({ fail: t })); } catch (e) {}
+    return;
+  }
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 3000);
+  fetch('api/campus', { cache: 'no-store', credentials: 'same-origin', signal: ctl.signal })
+    .then(r => r.ok ? r.json() : {})
+    .then(d => {
+      if (!d || d.campus !== true) return;
+      try { localStorage.setItem(CAMPUS_TRY_KEY, JSON.stringify({ at: Date.now() })); } catch (e) {}
+      location.replace(withPath(CAMPUS_URL));
+    })
+    .catch(() => {})
+    .finally(() => clearTimeout(timer));
+}
 (function routeToServer() {
-  const campusText = '📡 Di WiFi AKPOL? Buka <b>versi kampus</b> — lebih cepat &amp; video lancar.';
-  if (SERVER) {
-    // Dibuka lewat internet (manggalasatya60.com / Funnel) → tawarkan alamat kampus yang lebih cepat bagi yang di WiFi AKPOL
-    if (!ON_CAMPUS) showCampusBanner(campusText, 'Buka versi kampus', CAMPUS_URL);
-    return;
-  }
+  if (SERVER) { autoCampus(); return; }
   // GitHub Pages / Railway: pindah ke server Bahan Pelajaran, tetapi hanya bila server benar-benar menjawab
-  if (!PUBLIC_URL || new URLSearchParams(location.search).get('drive') === '1') {
-    showCampusBanner(campusText, 'Buka versi kampus', CAMPUS_URL);
-    return;
-  }
+  if (!PUBLIC_URL || new URLSearchParams(location.search).get('drive') === '1') return;
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 6000);
   fetch(PUBLIC_URL.replace(/\/?$/, '/') + 'config.js?ping=' + Date.now(), { cache: 'no-store', signal: ctl.signal })
     .then(r => r.ok ? r.text() : '')
-    .then(t => {
-      if (/AKPOL_SERVER\s*=\s*true/.test(t)) location.replace(withPath(PUBLIC_URL));
-      else showCampusBanner(campusText, 'Buka versi kampus', CAMPUS_URL);
-    })
-    .catch(() => showCampusBanner(campusText, 'Buka versi kampus', CAMPUS_URL)) // server mati → tetap di versi Google Drive
+    .then(t => { if (/AKPOL_SERVER\s*=\s*true/.test(t)) location.replace(withPath(PUBLIC_URL)); })
+    .catch(() => {}) // server mati → tetap di versi Google Drive
     .finally(() => clearTimeout(timer));
 })();
 // URL Web App dari Google Apps Script (lihat SETUP.md). Ganti dengan URL milikmu.
