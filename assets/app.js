@@ -2133,7 +2133,7 @@ function quizQuoteHtml(src) {
   if (!src) return '';
   if (src.bank) return '<p class="quiz-source">Kutipan asli belum tersedia untuk soal bank ini.</p>';
   return `<details class="quiz-quote" data-file="${esc(src.id)}" data-page="${esc(src.page)}">
-    <summary>Lihat kutipan materi · hal. ${esc(src.page)}</summary>
+    <summary>📖 <span class="q-show">Lihat kutipan materi</span><span class="q-hide">Sembunyikan kutipan</span> · hal. ${esc(src.page)}</summary>
     <blockquote>Memuat kutipan…</blockquote>
   </details>`;
 }

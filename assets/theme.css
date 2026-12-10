@@ -1191,8 +1191,18 @@ select.form-input { appearance: auto; }
 .quiz-admin code { font-size: 12.5px; overflow-wrap: anywhere; }
 .quiz-result .quiz-admin { margin: 14px auto 0; max-width: 560px; text-align: left; }
 .quiz-quote { margin: 8px 0 12px; color: var(--ink); font-size: 14px; }
-.quiz-quote summary { cursor: pointer; font-weight: 800; }
-.quiz-quote blockquote { margin: 6px 0 0; padding: 6px 12px; border-inline-start: 3px solid var(--gold); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+/* Tombol kutipan materi: jelas terlihat sebagai tombol yang bisa ditekan */
+.quiz-quote summary { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 7px 14px; border: 2px solid var(--ink); border-radius: 999px;
+  background: var(--gold); color: #2a1a12; font: 900 14px/1.2 Nunito, sans-serif; cursor: pointer; list-style: none; box-shadow: 0 3px 0 var(--ink); user-select: none; }
+.quiz-quote summary::-webkit-details-marker { display: none; }
+.quiz-quote summary::after { content: "▾"; font-size: 15px; transition: transform .15s; }
+.quiz-quote[open] summary::after { transform: rotate(180deg); }
+.quiz-quote summary:hover { filter: brightness(1.06); }
+.quiz-quote summary:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
+.quiz-quote summary:focus-visible { outline: 3px solid var(--maroon-text); outline-offset: 2px; }
+.quiz-quote .q-hide, .quiz-quote[open] .q-show { display: none; }
+.quiz-quote[open] .q-hide { display: inline; }
+.quiz-quote blockquote { margin: 10px 0 0; padding: 6px 12px; border-inline-start: 3px solid var(--gold); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .quiz-source { margin: 0 0 12px; color: var(--ink-2); font: 700 13px/1.5 Nunito, sans-serif; overflow-wrap: anywhere; }
 .link-btn { padding: 0; margin-left: 6px; border: 0; background: none; color: var(--maroon-text); font: inherit; font-weight: 900; text-decoration: underline; cursor: pointer; }
 .quiz-result { text-align: center; }
