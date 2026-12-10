@@ -148,7 +148,10 @@ export function cleanQuestions(list, pageCount) {
     if (seen.has(key)) continue;
     seen.add(key);
     const page = Number.isInteger(q.page) && q.page >= 1 && q.page <= Math.max(1, pageCount) ? q.page : 1;
-    out.push({ question, options, answer, explanation: String(q.explanation || '').replace(/\s+/g, ' ').trim().slice(0, 600), page });
+    const item = { question, options, answer, explanation: String(q.explanation || '').replace(/\s+/g, ' ').trim().slice(0, 600), page };
+    // NotebookLM: alasan singkat untuk tiap pilihan (urutan sama dengan options)
+    if (Array.isArray(q.why) && q.why.length === options.length) item.why = q.why.map(w => String(w || '').replace(/\s+/g, ' ').trim().slice(0, 300));
+    out.push(item);
   }
   return out;
 }

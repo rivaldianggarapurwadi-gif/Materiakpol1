@@ -73,7 +73,9 @@ test('soal NotebookLM diubah ke bentuk bank soal, halaman ditebak dari isi', () 
   assert.equal(qs.length, 2, 'soal tanpa jawaban benar dibuang');
   assert.deepEqual(qs[0].options, ['Memeriksa saksi', 'Mengamankan dan menutup TKP', 'Menyita barang bukti', 'Membuat laporan polisi']);
   assert.equal(qs[0].answer, 1);
-  assert.match(qs[0].explanation, /^Benar: Mengamankan.*Petunjuk: Ingat urutan/);
+  assert.match(qs[0].explanation, /^Benar: Mengamankan/);
+  assert.doesNotMatch(qs[0].explanation, /Petunjuk/);
+  assert.equal(qs[0].why.length, qs[0].options.length);
   assert.equal(qs[0].page, 2);
   assert.equal(qs[1].options.length, 3);
   assert.equal(qs[1].page, 3);

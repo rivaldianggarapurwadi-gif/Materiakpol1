@@ -98,6 +98,17 @@ export function guessPage(pages, ...texts) {
 }
 
 // Ubah soal NotebookLM ke bentuk bank soal kita: { question, options, answer, explanation, page }
+// Penjelasan singkat: paling banyak 2 kalimat / ± 240 huruf
+export function shortText(t, max = 240) {
+  const s = String(t || '').replace(/\s+/g, ' ').trim();
+  if (s.length <= max) return s;
+  const sent = s.match(/[^.!?]+[.!?]+(\s|$)/g) || [];
+  let out = '';
+  for (const x of sent.slice(0, 2)) { if ((out + x).trim().length > max) break; out += x; }
+  out = out.trim();
+  return out || s.slice(0, max).replace(/\s+\S*$/, '') + '…';
+}
+
 export function fromNlm(quiz, pages) {
   const out = [];
   for (const q of Array.isArray(quiz) ? quiz : []) {
@@ -110,13 +121,13 @@ export function fromNlm(quiz, pages) {
     }
     const answer = opts.findIndex(o => o.isCorrect === true);
     const right = opts[answer];
-    const hint = String(q.hint || '').trim();
-    const explanation = [String(right.rationale || '').trim(), hint && `Petunjuk: ${hint}`].filter(Boolean).join(' ');
+    // Pembahasan singkat seperti di NotebookLM: alasan jawaban benar + alasan tiap pilihan (ditampilkan bila dipilih)
     out.push({
       question: String(q.question || ''),
       options: opts.map(o => String(o.text)),
       answer,
-      explanation,
+      explanation: shortText(right.rationale),
+      why: opts.map(o => shortText(o.rationale)),
       page: guessPage(pages, q.question, right.text),
     });
   }

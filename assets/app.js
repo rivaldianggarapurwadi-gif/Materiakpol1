@@ -2132,8 +2132,8 @@ function quizSrcHtml(src, withOpen = true) {
 function quizQuoteHtml(src) {
   if (!src) return '';
   if (src.bank) return '<p class="quiz-source">Kutipan asli belum tersedia untuk soal bank ini.</p>';
-  return `<details class="quiz-quote" open data-file="${esc(src.id)}" data-page="${esc(src.page)}">
-    <summary>Kutipan lengkap · hal. ${esc(src.page)}</summary>
+  return `<details class="quiz-quote" data-file="${esc(src.id)}" data-page="${esc(src.page)}">
+    <summary>Lihat kutipan materi · hal. ${esc(src.page)}</summary>
     <blockquote>Memuat kutipan…</blockquote>
   </details>`;
 }
@@ -2190,7 +2190,7 @@ async function pdfPageText(page) {
 async function startQuiz(opts = {}) {
   if (!QUIZ_ENABLED) return;
   try {
-    await loadScript('assets/quiz-screen.js?v=4');
+    await loadScript('assets/quiz-screen.js?v=5');
     await runQuiz(opts);
   } catch (error) {
     toast('Kuis gagal dimuat. Coba lagi.', 'error');
