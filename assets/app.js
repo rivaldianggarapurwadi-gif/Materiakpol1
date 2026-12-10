@@ -1197,13 +1197,25 @@ function examWhen(e) {
   const day = examDay(e).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' });
   return [day, e.time, e.place].filter(Boolean).map(esc).join(' · ');
 }
+// Folder mapel untuk kartu ujian: yang dipilih admin, atau dicari dari nama ujian ("FT Binmas" → folder Binmas)
+function examFolderId(e) {
+  if (e.folder_id && allItems.some(i => i.id === e.folder_id)) return e.folder_id;
+  const tops = allItems.filter(i => i.is_folder && !i.folder_id);
+  const norm = t => String(t || '').toLowerCase().replace(/\bft\b/g, 'fungsi teknis').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const t = norm(e.title);
+  const same = tops.find(f => norm(f.name) === t) || tops.find(f => norm(f.name).includes(t) || t.includes(norm(f.name)));
+  if (same) return same.id;
+  const badge = mapelBadge(e.title);
+  const byBadge = badge ? tops.filter(f => mapelBadge(f.name) === badge) : [];
+  return byBadge.length === 1 ? byBadge[0].id : '';
+}
 function examCard(e) {
   const days = examDaysLeft(e);
   const d = examDay(e);
-  const hasFolder = e.folder_id && allItems.some(i => i.id === e.folder_id);
-  const tag = hasFolder ? 'a' : 'div';
-  const link = !hasFolder ? '' : currentView === 'files' ? ` href="${esc(folderUrl(e.folder_id))}" onclick="return openFolderLink(event,'${e.folder_id}')"`
-    : ` href="?page=materi&amp;f=${encodeURIComponent(e.folder_id)}"`; // dari portal: pindah halaman
+  const fid = examFolderId(e);
+  const tag = fid ? 'a' : 'div';
+  const link = !fid ? '' : currentView === 'files' ? ` href="${esc(folderUrl(fid))}" onclick="return openFolderLink(event,'${fid}')"`
+    : ` href="?page=materi&amp;f=${encodeURIComponent(fid)}"`; // dari portal: pindah halaman
   return `<${tag} class="exam-item ${days === 0 ? 'today' : days <= 3 ? 'soon' : ''}"${link}>
     <span class="exam-date"><b>${d.getDate()}</b><span>${d.toLocaleDateString('id-ID', { month: 'short' }).replace('.', '')}</span></span>
     <span class="exam-text"><b>${esc(e.title)}</b><small>${esc(d.toLocaleDateString('id-ID', { weekday: 'long' }))} · ${esc(e.time)}</small><span class="exam-count">${examCountdown(days)}</span></span>
