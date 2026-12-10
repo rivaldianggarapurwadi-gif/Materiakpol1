@@ -97,11 +97,13 @@ async function runQuiz(opts = {}) {
     const ai = await quizAiFetch(cur.id);
     if (token !== QUIZ.token || QUIZ.folder !== cur) return; // kuis folder lain sudah dibuka
     QUIZ.aiOn = !!ai.ai; QUIZ.essayOn = !!(ai.essayAi ?? ai.ai); QUIZ.aiName = ai.aiName || 'AI'; quizSetAi(ai.files);
-    QUIZ.bank = QUIZ.onlyFile || QUIZ.tentir ? null : await quizLoadBank(cur);
+    // Di server dengan AI aktif: kuis HANYA memakai soal AI (NotebookLM). Soal otomatis & bank soal lama tidak dipakai.
+    QUIZ.aiOnly = SERVER && QUIZ.aiOn;
+    QUIZ.bank = QUIZ.aiOnly || QUIZ.onlyFile || QUIZ.tentir ? null : await quizLoadBank(cur);
     // Soal AI sudah cukup → tidak perlu membaca semua PDF (jauh lebih cepat, terutama di HP)
     QUIZ.mode = quizModeSaved();
     quizModeTabs();
-    if (quizAiCount() + (QUIZ.bank?.mcq?.length || 0) < 10 && QUIZ.mode !== 'essay') await quizReadDocs(ov);
+    if (!QUIZ.aiOnly && quizAiCount() + (QUIZ.bank?.mcq?.length || 0) < 10 && QUIZ.mode !== 'essay') await quizReadDocs(ov);
     if (ov.hidden) return;
     await quizStartMode();
   } catch (e) {
@@ -221,6 +223,7 @@ async function quizMcqList(COUNT) {
       explain: q.explanation, source: q.bank ? { bank: true, name: QUIZ.bank.source } : { id: q.file.id, name: q.file.name, page: q.page } };
   });
   // 2) kekurangannya diisi soal otomatis dari file yang belum punya soal AI
+  if (QUIZ.aiOnly) return aiQs;
   if (aiQs.length < COUNT && !QUIZ.docs) await quizReadDocs(document.getElementById('quizOverlay'));
   let auto = [];
   if (aiQs.length < COUNT) {
@@ -235,6 +238,13 @@ async function newQuizRound() {
   const list = await quizMcqList(COUNT);
   QUIZ.qs = quizShuffle(list);
   QUIZ.i = 0; QUIZ.picks = [];
+  if (QUIZ.qs.length < 3 && QUIZ.aiOnly) {
+    quizShow(quizAdminBar() + stateCard('study', `Soal ${esc(QUIZ.aiName)} belum ada`,
+      isAdmin ? 'Tekan <b>Buat soal AI</b> (folder ini) atau <b>🔄 Semua mapel</b> di atas untuk membuat soal.'
+        : 'Soal kuis untuk materi ini sedang disiapkan admin. Coba lagi nanti ya.',
+      '<button class="btn" onclick="closeQuiz()">Tutup</button>'));
+    return;
+  }
   if (QUIZ.qs.length < 3) {
     // Jelaskan sebabnya: file mana yang terbaca dan berapa banyak teks di dalamnya (PDF hasil scan = hampir tanpa teks)
     const docs = QUIZ.docs || [];
