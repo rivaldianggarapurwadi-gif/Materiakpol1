@@ -131,8 +131,9 @@ function quizAdminBar() {
 }
 function quizAdminBarMain() {
   const miss = quizAiMissing().length;
-  if (miss) return `<div class="quiz-admin">✨ <span><b>${miss}</b> file belum punya soal AI.</span><button class="btn small gold" type="button" onclick="quizMakeAi('missing')">Buat soal AI</button></div>`;
-  return `<div class="quiz-admin">✨ <span>Bank soal AI folder ini: <b>${quizAiCount()}</b> soal${quizUnseenCount() ? ` · <b>${quizUnseenCount()}</b> belum pernah kamu kerjakan` : ''}.</span><button class="btn small gold" type="button" onclick="quizMakeAi('more')">Tambah soal AI baru</button></div>`;
+  const all = `<button class="btn small" type="button" onclick="quizRebuildAll()" title="Buat soal untuk semua file di semua mapel yang belum punya soal">🔄 Semua mapel</button>`;
+  if (miss) return `<div class="quiz-admin">✨ <span><b>${miss}</b> file belum punya soal AI.</span><button class="btn small gold" type="button" onclick="quizMakeAi('missing')">Buat soal AI</button>${all}</div>`;
+  return `<div class="quiz-admin">✨ <span>Bank soal AI folder ini: <b>${quizAiCount()}</b> soal${quizUnseenCount() ? ` · <b>${quizUnseenCount()}</b> belum pernah kamu kerjakan` : ''}.</span><button class="btn small gold" type="button" onclick="quizMakeAi('more')">Tambah soal AI baru</button>${all}</div>`;
 }
 // Soal yang sudah pernah dikerjakan (per browser) → kuis berikutnya mendahulukan soal yang belum
 const quizSeenKey = () => 'akpol_quiz_seen_' + (QUIZ.folder && QUIZ.folder.id);
@@ -145,11 +146,11 @@ function quizMarkSeen(q) {
   if (!seen.includes(q.key)) { seen.push(q.key); storeSet(quizSeenKey(), seen.slice(-3000)); }
 }
 // mode 'missing': file yang belum punya soal AI · 'more': tambah soal BARU untuk semua file (disimpan ke bank soal)
-async function quizMakeAi(mode = 'missing') {
+async function quizMakeAi(mode = 'missing', list = null) {
   if (QUIZ.busy || !QUIZ.folder) return;
   const ov = document.getElementById('quizOverlay');
   const more = mode === 'more';
-  const files = more ? quizFiles().filter(f => !QUIZ.ai.some(a => a.id === f.id && (!a.questions.length || a.subjectOk === false))) : quizAiMissing();
+  const files = list || (more ? quizFiles().filter(f => !QUIZ.ai.some(a => a.id === f.id && (!a.questions.length || a.subjectOk === false))) : quizAiMissing());
   const errors = [];
   let made = 0;
   QUIZ.busy = true;
@@ -182,6 +183,26 @@ async function quizMakeAi(mode = 'missing') {
     toast(`${made} soal AI baru tersimpan`, 'success');
     await newQuizRound();
   }
+}
+// Admin: buat soal untuk SEMUA mapel sekaligus (file yang belum punya soal). Bisa dihentikan & dilanjutkan kapan saja:
+// file yang sudah punya soal dilewati.
+async function quizRebuildAll() {
+  if (QUIZ.busy || !QUIZ.folder) return;
+  QUIZ.busy = true;
+  let files = [];
+  try {
+    quizShow(stateCard('study', 'Mengumpulkan materi semua mapel…', 'Sebentar ya'));
+    const seen = new Set();
+    for (const top of allItems.filter(i => i.is_folder && !i.folder_id)) {
+      const ai = await quizAiFetch(top.id);
+      const have = new Set((ai.files || []).map(f => f.id));
+      for (const f of quizSources(top.id)) if (!seen.has(f.id) && !have.has(f.id)) { seen.add(f.id); files.push(f); }
+    }
+  } finally { QUIZ.busy = false; }
+  if (!files.length) { toast('Semua file sudah punya soal AI', 'success'); return newQuizRound(); }
+  const mins = Math.round(files.length * 2);
+  if (!confirm(`${files.length} file di semua mapel belum punya soal.\nPerkiraan waktu ± ${mins} menit (${QUIZ.aiName}). Halaman ini harus tetap terbuka.\nBisa dihentikan dengan menutup kuis, lalu dilanjutkan nanti.\n\nMulai sekarang?`)) return newQuizRound();
+  await quizMakeAi('missing', files);
 }
 function quizShuffle(a) { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 // Soal pilihan ganda untuk satu putaran: soal AI dulu (yang belum pernah dikerjakan didahulukan), kekurangannya soal otomatis

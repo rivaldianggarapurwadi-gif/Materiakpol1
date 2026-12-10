@@ -2190,7 +2190,7 @@ async function pdfPageText(page) {
 async function startQuiz(opts = {}) {
   if (!QUIZ_ENABLED) return;
   try {
-    await loadScript('assets/quiz-screen.js?v=2');
+    await loadScript('assets/quiz-screen.js?v=3');
     await runQuiz(opts);
   } catch (error) {
     toast('Kuis gagal dimuat. Coba lagi.', 'error');
