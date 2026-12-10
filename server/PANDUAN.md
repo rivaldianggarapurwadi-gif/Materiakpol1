@@ -296,6 +296,22 @@ Perkiraan biaya dengan `claude-haiku-5-5` (bawaan, termurah): ± Rp100–250 per
 Dengan `claude-opus-5-5` soalnya lebih tajam tetapi ± 40× lebih mahal (± Rp2.000–4.000 per file). File hasil scan (tanpa teks) dan blangko kosong
 tidak dikirim / tidak menghasilkan soal. Hapus file = soal AI-nya ikut terhapus.
 
+### Kuis dengan NotebookLM (dipakai sejak 10 Des 2026)
+
+Soal pilihan ganda sekarang dibuat **NotebookLM** lewat useapi.net (`USEAPI_TOKEN` di `server/.env`, akun Google khusus
+`anggarapurwadi1@gmail.com`, paket Google gratis). Soal essay tetap memakai Claude (`ANTHROPIC_API_KEY`).
+Buat soal untuk semua mapel sekaligus: masuk admin → buka mapel → **📝 Kuis** → **🔄 Semua mapel**.
+
+**Cadangan soal lama (buatan Claude), dihapus 10 Des 2026:**
+`/data/backups/quiz-ai-2026-12-10T18-55-31-936Z.json` (di dalam container `app`; di laptop server:
+`~/Materiakpol1/server/data/backups/quiz-ai-2026-12-10T18-55-31-936Z.json`).
+
+Mengembalikan soal lama (soal dengan file yang sama ditimpa):
+```bash
+cd ~/Materiakpol1/server && docker compose exec app node src/quiz-reset.js --restore /data/backups/quiz-ai-2026-12-10T18-55-31-936Z.json
+```
+Menghapus semua soal lagi (cadangan baru dibuat otomatis): `docker compose exec app node src/quiz-reset.js`
+
 ## 8. Cadangan dan pemulihan
 
 **Otomatis setiap malam pukul 02:30**: database disalin ke `<folder data>/backups/` (14 hari terakhir disimpan).
