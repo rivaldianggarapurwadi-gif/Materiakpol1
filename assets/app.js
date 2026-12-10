@@ -2124,7 +2124,7 @@ function renderServerViewer(item, ft, body) {
 // Soal AI (server mode): dibuat Claude atas permintaan admin, disimpan di server, dipakai semua taruna lebih dulu.
 const QUIZ = { folder: null, docs: null, qs: [], i: 0, picks: [], busy: false, failed: [], aiOn: false, ai: [], token: 0, mode: 'mcq', match: null, essay: null, bank: null };
 // Bank soal resmi per mapel (dari tentir, lengkap dengan kunci): assets/soal/<mapel>.json — angka = versi (naikkan bila file diubah)
-const QUIZ_BANKS = { 'karakter-kebhayangkaraan': 1 };
+const QUIZ_BANKS = { 'karakter-kebhayangkaraan': 2 };
 const quizMapelOf = folder => { const p = folder ? pathTo(folder.id) : []; return (p[0] || folder || {}).name || ''; };
 const quizBankSlug = folder => { const k = mapelBadge(quizMapelOf(folder)); return k && QUIZ_BANKS[k] ? k : null; };
 async function quizLoadBank(folder) {
